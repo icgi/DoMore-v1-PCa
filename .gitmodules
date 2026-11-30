@@ -1,0 +1,3 @@
+[submodule "external/automatic-tumour-segmentation-in-WSIs"]
+	path = external/automatic-tumour-segmentation-in-WSIs
+	url = https://github.com/icgi/automatic-tumour-segmentation-in-WSIs.git
