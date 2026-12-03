@@ -1,0 +1,6 @@
+numpy==1.24.4
+opencv-python-headless==4.5.5.64
+openslide-python==1.4.1
+Pillow==10.4.0
+PyYAML==6.0.2
+Shapely==1.8.5.post1
