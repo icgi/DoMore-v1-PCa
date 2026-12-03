@@ -1,0 +1,10 @@
+repository: external/automatic-tumour-segmentation-in-WSIs
+image: domore-v1-pca-segmentation
+
+model:
+  path: models/segmentation/automatic-tumour-segmentation-in-wsis_primary-model.tar
+  url: https://zenodo.org/records/18465589/files/automatic-tumour-segmentation-in-wsis_primary-model.tar
+  md5: "27515bd066af0c1aa5bc984635555fc3"
+
+output: results/segmentation
+cache: cache/segmentation

@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Local Python environment
+/.venv-segmentation/
+/.github/copilot-instructions.md
+
+# Model checkpoints
+/models/segmentation/
+
+# Patient data and generated results
+/data/
+/results/
+/cache/
+/docs/
