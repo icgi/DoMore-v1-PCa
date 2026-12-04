@@ -1,0 +1,19 @@
+{
+    "base_tile_dir": "results/tiling",
+    "base_stain_dir": "results/normalization/stains",
+    "base_target_dir": "external/staintools/target_stains",
+    "base_normalized_tile_dir": "results/normalization/tiles",
+    "resolution_name": "HIGHRES",
+    "methods": [
+        "macenko"
+    ],
+    "parallel": "False",
+    "structure": "tile_files",
+    "outcomes": {},
+    "datasets": [
+        "."
+    ],
+    "scanners": [
+        "."
+    ]
+}
