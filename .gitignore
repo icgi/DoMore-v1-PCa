@@ -227,6 +227,7 @@ __marimo__/
 
 # Model checkpoints
 /models/segmentation/
+/models/inference/
 
 # Patient data and generated results
 /data/
