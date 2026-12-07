@@ -232,5 +232,9 @@ __marimo__/
 # Patient data and generated results
 /data/
 /results/
+/results_S72/
 /cache/
+/input_list.csv
+/input_list2.csv
+/scripts/run_pipeline_local.sh
 /docs/

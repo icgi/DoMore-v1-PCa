@@ -4,7 +4,9 @@ import argparse
 import csv
 from decimal import Decimal, InvalidOperation
 import json
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs"
@@ -64,6 +66,28 @@ def prognosis_classes(score_10x, score_40x):
     label_40x = "Poor" if score_40x > CUTOFF_40X else "Good"
     combined = label_10x if label_10x == label_40x else "Uncertain"
     return label_10x, label_40x, combined
+
+
+def combine_patient_reports(output_root, unit_keys):
+    output = output_root / "prognosis.csv"
+    with TemporaryDirectory(prefix=".prognosis-", dir=output_root) as directory:
+        staged = Path(directory) / output.name
+        with staged.open("x", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(COLUMNS)
+            for unit_key in unit_keys:
+                source = output_root / unit_key / output.name
+                with source.open(encoding="utf-8", newline="") as patient_report:
+                    reader = csv.reader(patient_report, strict=True)
+                    if tuple(next(reader, ())) != COLUMNS:
+                        raise ValueError(f"Unexpected prognosis columns: {source}")
+                    row = next(reader, ())
+                    if (len(row) != len(COLUMNS) or row[0] != unit_key or
+                            not all(field.strip() for field in row) or next(reader, None) is not None):
+                        raise ValueError(f"Expected one complete prognosis row for {unit_key}: {source}")
+                writer.writerow(row)
+        os.link(staged, output)
+    return output
 
 
 def main():

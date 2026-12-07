@@ -94,3 +94,37 @@ class ScoreTests(unittest.TestCase):
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(output.read_bytes(), original)
+
+    def write_patient_report(self, unit_key, rows, header=prognosis.COLUMNS):
+        folder = self.root / unit_key
+        folder.mkdir(exist_ok=True)
+        with (folder / "prognosis.csv").open("w", newline="") as handle:
+            csv.writer(handle).writerows([header, *rows])
+
+    def test_combines_selected_reports_in_order_without_changing_values(self):
+        earlier = ["patient_b", "0.47400000000000001", "0.419", "Poor", "Good", "Uncertain"]
+        later = ["0007", "0.1", "0.20", "Good", "Good", "Good"]
+        self.write_patient_report("patient_b", [earlier])
+        self.write_patient_report("0007", [later])
+        self.write_patient_report("unrelated", [], header=["not selected"])
+
+        output = prognosis.combine_patient_reports(self.root, ("patient_b", "0007"))
+        with output.open(newline="") as handle:
+            self.assertEqual(list(csv.reader(handle)), [list(prognosis.COLUMNS), earlier, later])
+        original = output.read_bytes()
+        with self.assertRaises(FileExistsError):
+            prognosis.combine_patient_reports(self.root, ("0007",))
+        self.assertEqual(output.read_bytes(), original)
+
+    def test_invalid_patient_report_does_not_publish_a_partial_csv(self):
+        first = ["patient_a", "0.1", "0.2", "Good", "Good", "Good"]
+        second = ["patient_b", "0.3", "0.4", "Good", "Good", "Good"]
+        self.write_patient_report("patient_a", [first])
+        for header, rows in ((["UnitKey"], [second]), (prognosis.COLUMNS, [first]),
+                             (prognosis.COLUMNS, [second, second]), (prognosis.COLUMNS, [second[:-1]])):
+            with self.subTest(header=header, rows=rows):
+                self.write_patient_report("patient_b", rows, header=header)
+                with self.assertRaises(ValueError):
+                    prognosis.combine_patient_reports(self.root, ("patient_a", "patient_b"))
+                self.assertFalse((self.root / "prognosis.csv").exists())
+                self.assertFalse(list(self.root.glob(".prognosis-*")))

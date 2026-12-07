@@ -19,9 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/segmentation.yaml"
 FAST_MERGE_PATCH = ROOT / "patches/segmentation-fast-merge.patch"
 TILING_PROFILE_PATCH = ROOT / "patches/segmentation-tiling-profile.patch"
+TILING_REGION_PATCH = ROOT / "patches/segmentation-region-profile.patch"
 TILING_DISPATCH_PATCH = ROOT / "patches/segmentation-tiling-dispatch.patch"
 SEGMENTATION_SCRIPT = Path("full_scan_segmentation.py")
 TILING_SCRIPT = Path("preprocess/scan_tiling/perform_tiling.py")
+TILING_REGION_SCRIPT = Path("common/scan_utils.py")
 TILING_DISPATCH_SCRIPT = Path("preprocess/scan_tiling/parallel_tiling.py")
 EXTENSIONS = {".svs", ".ndpi", ".tiff"}
 
@@ -178,18 +180,21 @@ def verify_png_outputs(case_dir, mask_size=None):
 
 
 def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merge_script=None, stage_output=False,
-            tiling_script=None, tiling_only=False, tiling_dispatch=None, tiling_read_workers=None):
+            tiling_script=None, tiling_region=None, tiling_only=False, tiling_dispatch=None, tiling_read_workers=None):
     name = scan.stem.replace(".", "-")
     case_dir = output / name
     require_fresh_case(case_dir)
 
+    if (tiling_script is None) != (tiling_region is None):
+        raise ValueError("Tiling profiling requires the tiler and region source overlays")
     reader_env = ()
     if tiling_read_workers is not None:
         if tiling_script is None or tiling_dispatch is None:
-            raise ValueError("Experimental tiling readers require both source overlays")
+            raise ValueError("Experimental tiling readers require the profiling and dispatch overlays")
         reader_env = ("-e", f"DOMORE_TILING_READ_WORKERS={tiling_read_workers}")
     overlay_mounts = []
     for script, relative in ((merge_script, SEGMENTATION_SCRIPT), (tiling_script, TILING_SCRIPT),
+                             (tiling_region, TILING_REGION_SCRIPT),
                              (tiling_dispatch, TILING_DISPATCH_SCRIPT)):
         if script is not None:
             overlay_mounts.extend(("-v", f"{script}:/workdir/{relative}:ro"))
@@ -204,6 +209,8 @@ def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merg
         command = ("python", f"/workdir/{SEGMENTATION_SCRIPT}", *container_paths,
                    f"/models/{model.name}", "--gpu", "0", "--verbose")
     unbuffered = "PYTHONUNBUFFERED=1" if tiling_only or tiling_script is not None else "PYTHONUNBUFFERED"
+    batch_label = os.environ.get("DOMORE_PIPELINE_BATCH_LABEL")
+    labels = ("--label", batch_label) if batch_label else ()
     print(f"{'Tiling' if tiling_only else 'Segmenting'} {scan.name}", flush=True)
     with tempfile.TemporaryDirectory(dir=cache) as scratch:
         docker_cache, docker_output = Path(scratch), output
@@ -212,7 +219,7 @@ def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merg
             docker_output = Path(scratch) / "output"
             docker_cache.mkdir()
             docker_output.mkdir()
-        run("docker", "run", "--rm", *runtime,
+        run("docker", "run", "--rm", *labels, *runtime,
             "--ipc", "host", "--user", f"{os.getuid()}:{os.getgid()}",
             "-e", "HOME=/tmp", "-e", unbuffered, *reader_env,
             "-v", f"{scan}:{container_paths[0]}:ro",
@@ -230,8 +237,9 @@ def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merg
             metadata["model_md5"] = checksum
         if merge_script:
             metadata.update(merge_mode="rename", entrypoint_sha256=hashlib.sha256(merge_script.read_bytes()).hexdigest())
-        if tiling_script:
-            metadata["tiling_profile_sha256"] = hashlib.sha256(tiling_script.read_bytes()).hexdigest()
+        if tiling_script is not None and tiling_region is not None:
+            metadata.update(tiling_profile_sha256=hashlib.sha256(tiling_script.read_bytes()).hexdigest(),
+                            tiling_region_sha256=hashlib.sha256(tiling_region.read_bytes()).hexdigest())
         if tiling_dispatch is not None and tiling_read_workers is not None:
             metadata.update(tiling_read_workers=tiling_read_workers,
                             tiling_dispatch_sha256=hashlib.sha256(tiling_dispatch.read_bytes()).hexdigest())
@@ -301,12 +309,13 @@ def main():
     profile_tiling = args.profile_tiling or args.tiling_read_workers is not None
     overlay_context = tempfile.TemporaryDirectory(dir=cache) if args.fast_merge or profile_tiling else nullcontext()
     with overlay_context as scratch:
-        merge_script = tiling_script = tiling_dispatch = None
+        merge_script = tiling_script = tiling_region = tiling_dispatch = None
         if scratch is not None:
             if args.fast_merge:
                 merge_script = prepare_fast_merge(repo, commit, Path(scratch))
             if profile_tiling:
                 tiling_script = prepare_source_patch(repo, commit, Path(scratch), TILING_SCRIPT, TILING_PROFILE_PATCH)
+                tiling_region = prepare_source_patch(repo, commit, Path(scratch), TILING_REGION_SCRIPT, TILING_REGION_PATCH)
             if args.tiling_read_workers is not None:
                 tiling_dispatch = prepare_source_patch(
                     repo, commit, Path(scratch), TILING_DISPATCH_SCRIPT, TILING_DISPATCH_PATCH
@@ -314,7 +323,7 @@ def main():
         for scan in scans:
             segment(scan, output, cache, image_id, model, commit, cfg["model"]["md5"], args.gpu,
                     merge_script=merge_script, stage_output=args.stage_output,
-                    tiling_script=tiling_script, tiling_only=args.tiling_only,
+                    tiling_script=tiling_script, tiling_region=tiling_region, tiling_only=args.tiling_only,
                     tiling_dispatch=tiling_dispatch, tiling_read_workers=args.tiling_read_workers)
 
 

@@ -10,7 +10,8 @@ import numpy as np
 from PIL import Image
 import yaml
 
-from scripts.plan_tiles import CONFIG, main, plan_case
+from scripts.plan_tiles import CONFIG, main, plan_case, write_segmentation_overlay
+from scripts.run_pipeline import archive_segmentation_artifacts
 from scripts.tiling_core import extract_tiles
 
 
@@ -18,9 +19,9 @@ class PlanCaseTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.case = Path(directory.name)
+        self.case = Path(directory.name) / "slide-01"
         downsampled = self.case / "downsampled_scan"
-        downsampled.mkdir()
+        downsampled.mkdir(parents=True)
         (self.case / "run_metadata.json").write_text(json.dumps({"scan": "slide.01.svs"}))
         (downsampled / "slide-01.json").write_text(json.dumps({
             "target_height": 300, "target_width": 300,
@@ -33,6 +34,7 @@ class PlanCaseTests(unittest.TestCase):
         self.mask[10:220, 10:220] = 255
         self.mask_path = self.case / "result_segmentation.png"
         self.assertTrue(cv2.imwrite(str(self.mask_path), self.mask))
+        self.reference_path = downsampled / "slide-01.png"
 
     def test_plans_lowres_using_saved_geometry(self):
         plan = plan_case(self.case, self.cfg)
@@ -40,6 +42,19 @@ class PlanCaseTests(unittest.TestCase):
         self.assertEqual(plan["locations"], [[2946, 2946]])
         self.assertEqual(plan["tile_sizes"], {"LOWRES": 1964})
         self.assertEqual(plan["bounds"], {"x": 17, "y": 23, "width": 6000, "height": 6000})
+
+    def test_archived_details_allow_identical_plans_and_overlay(self):
+        reference = np.full((300, 300, 3), (64, 96, 128), dtype=np.uint8)
+        self.assertTrue(cv2.imwrite(str(self.reference_path), reference))
+        resolutions = ("LOWRES", "HIGHRES")
+        plans = [plan_case(self.case, self.cfg, resolution) for resolution in resolutions]
+        original_overlay = write_segmentation_overlay(self.case).read_bytes()
+        (self.case / "segmentation_overlay.png").unlink()
+
+        archive_segmentation_artifacts(self.case.parent, [self.case.name])
+
+        self.assertEqual([plan_case(self.case, self.cfg, resolution) for resolution in resolutions], plans)
+        self.assertEqual(write_segmentation_overlay(self.case).read_bytes(), original_overlay)
 
     def test_highres_cli_writes_a_separate_plan_at_study_spacing(self):
         output = self.case / "plans"
@@ -62,12 +77,15 @@ class PlanCaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Mask dimensions"):
             plan_case(self.case, self.cfg)
 
-    def test_extracts_both_resolutions_with_matching_slide(self):
+    def test_extracts_both_resolutions_and_writes_one_overlay(self):
         output = self.case / "out"
         slide = self.case / "slide.01.svs"
         slide.touch()
+        reference = np.full((300, 300, 3), (64, 96, 128), dtype=np.uint8)
+        self.assertTrue(cv2.imwrite(str(self.reference_path), reference))
+        original = [path.read_bytes() for path in (self.reference_path, self.mask_path)]
         argv = ["plan_tiles.py", "--input", str(self.case), "--slides", str(slide),
-                "--output", str(output), "--resolution", "BOTH"]
+                "--output", str(output), "--resolution", "BOTH", "--segmentation-overlay"]
         with patch.object(sys, "argv", argv), patch("scripts.plan_tiles.tiling_core.extract_tiles") as extract:
             main()
 
@@ -77,6 +95,19 @@ class PlanCaseTests(unittest.TestCase):
             self.assertEqual(path, slide)
             self.assertEqual(plan["tile_sizes"], {resolution: size})
             self.assertEqual(directory, output / self.case.name / resolution)
+
+        overlay = cv2.imread(str(self.case / "segmentation_overlay.png"))
+        self.assertEqual(overlay.shape, reference.shape)
+        np.testing.assert_array_equal(overlay[10, 100], [255, 255, 0])
+        np.testing.assert_array_equal(overlay[100, 100], reference[100, 100])
+        np.testing.assert_array_equal(overlay[250, 250], reference[250, 250])
+        self.assertEqual([path.read_bytes() for path in (self.reference_path, self.mask_path)], original)
+
+    def test_rejects_overlay_when_reference_is_on_a_different_grid(self):
+        self.assertTrue(cv2.imwrite(str(self.reference_path), self.mask[:100]))
+        with self.assertRaisesRegex(ValueError, "does not match the mask dimensions"):
+            write_segmentation_overlay(self.case)
+        self.assertFalse((self.case / "segmentation_overlay.png").exists())
 
     def test_extraction_uses_level_zero_origin_and_preserves_rgb(self):
         plan = plan_case(self.case, self.cfg, "HIGHRES")
