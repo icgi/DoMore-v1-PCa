@@ -12,4 +12,115 @@ DoMore-v1-PCa uses H&E-stained whole-slide images to predict the risk of biochem
 - **Statistical analysis:** Compare predicted prognosis groups against clinical follow-up and produce study figures, including Kaplan-Meier curves for recurrence-free survival.
 - **Model interpretability:** Use **UNI v1**, a pathology foundation model, to represent tumour tiles so they can be clustered and compared with DoMore-v1-PCa predictions.
 
-See the [detailed README](readme_detailed.md) for setup and usage.
+## Requirements
+
+- Linux (x86-64) with an NVIDIA GPU.
+- Docker with the NVIDIA Container Toolkit, usable without `sudo`.
+- Git, `curl`, and Python 3 with `venv`.
+- Python 3.8 for stain normalization, as required by the bundled SPAMS wheel. On Ubuntu, also install `python3.8-venv`, `libblas3`, `liblapack3`, `libgl1`, and `libglib2.0-0`.
+- Python 3.8-3.11 and the OpenSlide library (`libopenslide0` on Ubuntu/Debian) for tiling.
+
+## Installation
+
+Clone the repository together with its tumour segmentation submodule. A ZIP download will not work.
+
+```bash
+git clone --recurse-submodules https://github.com/icgi/DoMore-v1-PCa.git
+cd DoMore-v1-PCa
+```
+
+Run all commands from the repository root. Each stage uses its own Python environment under `$HOME/.venvs/`:
+
+```bash
+# Tumour segmentation: downloads and verifies the published model and builds its Docker image
+bash scripts/setup_segmentation.sh
+
+# 10x and 40x tiling (Python 3.8-3.11)
+python3 -m venv "$HOME/.venvs/domore-tiling"
+"$HOME/.venvs/domore-tiling/bin/python" -m pip install -r requirements-tiling.txt
+
+# Macenko stain normalization (Python 3.8)
+python3.8 -m venv "$HOME/.venvs/domore-normalization"
+"$HOME/.venvs/domore-normalization/bin/python" -m pip install -r requirements-normalization.txt
+```
+
+The frozen 10x and 40x DoMore-v1-PCa ensembles are included in `models/inference/`. Inference runs in NVIDIA's TensorFlow 1 container (release 22.09, pinned by digest), which Docker pulls automatically on first use.
+
+## Run the pipeline
+
+For each patient, the pipeline:
+
+1. Segments the tumour in each whole-slide image (`.svs`, `.ndpi`, or `.tiff`).
+2. Extracts 512 x 512 tumour tiles at 10x and 40x.
+3. Applies Macenko stain normalization separately to each slide and magnification.
+4. Runs the five-model DoMore-v1-PCa ensemble at 10x and 40x on all of the patient's tiles.
+5. Combines both magnifications into a patient-level prognosis.
+
+Use a new output directory for every run. Existing results are never overwritten. The output location must support hard links.
+
+### One patient
+
+List all of the patient's slides after `--input`:
+
+```bash
+python3 scripts/run_pipeline.py \
+    --input /path/to/slideA.svs /path/to/slideB.svs \
+    --unit-key patient_001 \
+    --gpu 0 --batch-size 10 \
+    --output results/pipeline/patient_001
+```
+
+`--batch-size` is the number of tiles scored together on the GPU. Lower it if the GPU runs out of memory. To reproduce a saved result exactly, use the same batch size and GPU environment.
+
+### Many patients
+
+1. Create a CSV file with one row per slide, as in [examples/input_list.csv](examples/input_list.csv). Rows with the same `patient_id` are processed together as one patient.
+2. Edit the settings at the top of [scripts/run_pipeline_local.sh](scripts/run_pipeline_local.sh):
+    - `INPUT_LIST`: your CSV file.
+    - `GPUS`: the host GPU indices to use, for example `(0)` or `(0 1)`. Each GPU processes one patient at a time.
+    - `BATCH_SIZE`: the inference batch size described above.
+    - `OUTPUT_ROOT`: a new output directory, for example `results/pipeline/batch`.
+3. Run `bash scripts/run_pipeline_local.sh`.
+
+Each patient's results are written to `<OUTPUT_ROOT>/<patient_id>/`. After the first failure, no new patients are started.
+
+## Outputs
+
+Each patient's output directory contains:
+
+| Path | Contents |
+| --- | --- |
+| `prognosis.csv` | Patient-level prognosis (see below) |
+| `pipeline.log` | Log of all steps |
+| `segmentation/<slide>/` | Tumour mask (`result_segmentation.png`) and its outline on the slide (`segmentation_overlay.png`) |
+| `tiles/raw/`, `tiles/normalized/` | All of the patient's 10x (`LOWRES`) and 40x (`HIGHRES`) tiles; `tiles/scan_index.json` maps each filename prefix to its slide |
+| `inference/LOWRES/`, `inference/HIGHRES/` | Patient scores (`inference_results.csv`) and tile scores (`file_lists/`) |
+
+A batch run also writes `<OUTPUT_ROOT>/pipeline.log` and, once every patient has succeeded, `<OUTPUT_ROOT>/prognosis.csv` with one row per patient.
+
+| `prognosis.csv` column | Meaning |
+| --- | --- |
+| `UnitKey` | Patient ID |
+| `DoMore-v1-PCa_10x_score`, `DoMore-v1-PCa_40x_score` | Mean poor-prognosis probability of the five ensemble models |
+| `DoMore-v1-PCa_10x_class`, `DoMore-v1-PCa_40x_class` | `Poor` if the score is above 0.474 (10x) or 0.419 (40x); otherwise `Good` |
+| `DoMore-v1-PCa_combined_class` | `Good` or `Poor` if both magnifications agree; `Uncertain` if they disagree |
+
+## Kaplan-Meier analysis
+
+Plot biochemical recurrence-free survival for the Good, Uncertain, and Poor groups of a completed batch. This requires Python 3.11:
+
+```bash
+python3.11 -m venv "$HOME/.venvs/domore-statistics"
+"$HOME/.venvs/domore-statistics/bin/python" -m pip install -r requirements-statistics.txt
+
+"$HOME/.venvs/domore-statistics/bin/python" -m scripts.statistical_analysis.plot_combined_kaplan_meier \
+    --prognosis-root results/pipeline/batch \
+    --outcomes-csv /path/to/outcomes.csv \
+    --output-dir results/statistical_analysis/kaplan_meier
+```
+
+The outcomes CSV needs the columns `patient_id`, `time_to_event` (years after surgery), and `event` (`1` for biochemical recurrence, `0` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient in the batch needs exactly one row; extra patients are ignored. Choose a new output directory outside the batch. It will contain the combined `prognosis.csv` and the curves as `kaplan_meier_combined.png`.
+
+## Data protection
+
+Logs and outputs contain slide names and file paths. Keep slides, clinical data, and results in access-controlled storage and out of Git.
