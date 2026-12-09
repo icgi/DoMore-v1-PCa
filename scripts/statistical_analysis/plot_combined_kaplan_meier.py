@@ -99,8 +99,6 @@ def save_plots(figure, output_dir):
     from matplotlib import rc_context
 
     figure.savefig(output_dir / "kaplan_meier_combined.png", bbox_inches="tight", dpi=300)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(output_dir / "kaplan_meier_combined.svg", bbox_inches="tight")
 
 
 def main():
