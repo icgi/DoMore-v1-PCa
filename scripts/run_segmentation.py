@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/segmentation.yaml"
 FAST_MERGE_PATCH = ROOT / "patches/segmentation-fast-merge.patch"
 TILING_PROFILE_PATCH = ROOT / "patches/segmentation-tiling-profile.patch"
+TILING_DIRECT_PATCH = ROOT / "patches/segmentation-tiling-direct.patch"
 TILING_REGION_PATCH = ROOT / "patches/segmentation-region-profile.patch"
 TILING_DISPATCH_PATCH = ROOT / "patches/segmentation-tiling-dispatch.patch"
 SEGMENTATION_SCRIPT = Path("full_scan_segmentation.py")
@@ -126,14 +127,16 @@ def collect_scans(inputs):
     return scans
 
 
-def prepare_source_patch(repo, commit, scratch, relative, patch_file):
+def prepare_source_patch(repo, commit, scratch, relative, patch_file, *additional_patches):
     script = scratch / relative
     script.parent.mkdir(parents=True, exist_ok=True)
+    patch_files = (patch_file, *additional_patches)
     try:
         with script.open("wb") as source:
             run("git", "-C", str(repo), "show", f"{commit}:{relative}", stdout=source)
         env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(scratch.parent))
-        run("git", "apply", "--whitespace=error", str(patch_file), cwd=scratch, env=env)
+        for patch_file in patch_files:
+            run("git", "apply", "--whitespace=error", str(patch_file), cwd=scratch, env=env)
     except subprocess.CalledProcessError as error:
         raise RuntimeError(f"Cannot apply {patch_file.name} to segmentation revision {commit}") from error
     return script
@@ -180,11 +183,14 @@ def verify_png_outputs(case_dir, mask_size=None):
 
 
 def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merge_script=None, stage_output=False,
-            tiling_script=None, tiling_region=None, tiling_only=False, tiling_dispatch=None, tiling_read_workers=None):
+        tiling_script=None, tiling_region=None, tiling_only=False, tiling_dispatch=None, tiling_read_workers=None,
+        direct_tiling=False):
     name = scan.stem.replace(".", "-")
     case_dir = output / name
     require_fresh_case(case_dir)
 
+    if direct_tiling and (not tiling_only or tiling_read_workers not in (1, 2)):
+        raise ValueError("Direct tiling requires tiling-only mode and one or two readers")
     if (tiling_script is None) != (tiling_region is None):
         raise ValueError("Tiling profiling requires the tiler and region source overlays")
     reader_env = ()
@@ -243,6 +249,8 @@ def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merg
         if tiling_dispatch is not None and tiling_read_workers is not None:
             metadata.update(tiling_read_workers=tiling_read_workers,
                             tiling_dispatch_sha256=hashlib.sha256(tiling_dispatch.read_bytes()).hexdigest())
+        if direct_tiling:
+            metadata["tiling_mode"] = "direct"
         if stage_output:
             metadata["output_mode"] = "staged"
         (work_case / "run_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -275,6 +283,8 @@ def main():
     parser.add_argument("--profile-tiling", action="store_true", help="Report 1 MPP tiling timings and buffer size")
     parser.add_argument("--tiling-read-workers", type=int, choices=(1, 2),
                         help="Experimental 1 MPP reader count for validation (enables profiling; requires --output)")
+    parser.add_argument("--direct-tiling", action="store_true",
+                        help="Benchmark final-tile reads; requires --tiling-only and --tiling-read-workers")
     parser.add_argument("--gpu", type=int, default=0)
     args = parser.parse_args()
     if not args.setup and not args.input:
@@ -285,6 +295,8 @@ def main():
         parser.error("--tiling-only requires --output and cannot be combined with --fast-merge")
     if args.tiling_read_workers is not None and (args.setup or args.output is None):
         parser.error("--tiling-read-workers requires an explicit --output and cannot be used with --setup")
+    if args.direct_tiling and (not args.tiling_only or args.tiling_read_workers is None):
+        parser.error("--direct-tiling requires --tiling-only and --tiling-read-workers")
     if args.gpu < 0:
         parser.error("--gpu must be non-negative")
 
@@ -314,7 +326,10 @@ def main():
             if args.fast_merge:
                 merge_script = prepare_fast_merge(repo, commit, Path(scratch))
             if profile_tiling:
-                tiling_script = prepare_source_patch(repo, commit, Path(scratch), TILING_SCRIPT, TILING_PROFILE_PATCH)
+                direct_patches = (TILING_DIRECT_PATCH,) if args.direct_tiling else ()
+                tiling_script = prepare_source_patch(
+                    repo, commit, Path(scratch), TILING_SCRIPT, TILING_PROFILE_PATCH, *direct_patches
+                )
                 tiling_region = prepare_source_patch(repo, commit, Path(scratch), TILING_REGION_SCRIPT, TILING_REGION_PATCH)
             if args.tiling_read_workers is not None:
                 tiling_dispatch = prepare_source_patch(
@@ -324,7 +339,8 @@ def main():
             segment(scan, output, cache, image_id, model, commit, cfg["model"]["md5"], args.gpu,
                     merge_script=merge_script, stage_output=args.stage_output,
                     tiling_script=tiling_script, tiling_region=tiling_region, tiling_only=args.tiling_only,
-                    tiling_dispatch=tiling_dispatch, tiling_read_workers=args.tiling_read_workers)
+                    tiling_dispatch=tiling_dispatch, tiling_read_workers=args.tiling_read_workers,
+                    direct_tiling=args.direct_tiling)
 
 
 if __name__ == "__main__":

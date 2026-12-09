@@ -226,15 +226,17 @@ __marimo__/
 /.github/copilot-instructions.md
 
 # Model checkpoints
-/models/segmentation/
-/models/inference/
+/models/uni/
 
 # Patient data and generated results
 /data/
+/clinical_data.csv
 /results/
-/results_S72/
+/results_test/
 /cache/
 /input_list.csv
 /input_list2.csv
-/scripts/run_pipeline_local.sh
 /docs/
+/scripts/statistical_analysis/evaluate_new_test_results_combined_jan2024_rev2.ipynb
+/10x.ipynb
+/README_detailed.md

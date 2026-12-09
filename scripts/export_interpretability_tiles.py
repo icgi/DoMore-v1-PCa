@@ -44,8 +44,8 @@ def validate_plan(path, tile_dir, slide_name, resolution, dimensions):
         raise ValueError(f"Plan bounds do not fit the slide: {path}")
 
     locations = plan.get("locations")
-    if not isinstance(locations, list) or not locations:
-        raise ValueError(f"Expected a nonempty list of tile centers: {path}")
+    if not isinstance(locations, list):
+        raise ValueError(f"Expected a list of tile centers: {path}")
     centers, names = set(), set()
     edge_crops = 0
     for index, center in enumerate(locations):
@@ -102,6 +102,10 @@ def prepare_exports(input_list, pipeline_root, patient):
                 if source_bounds is not None and plan["bounds"] != source_bounds:
                     raise ValueError(f"Source grid bounds disagree for slide {slide_path.name}: {plan_path}")
                 source_bounds = plan["bounds"]
+                tile_count = len(plan["locations"])
+                if not tile_count:
+                    print(f"Skipping {patient_id}/{case} {resolution}: no tile centers", flush=True)
+                    continue
                 info = {
                     "patient_id": patient_id,
                     "case": case,
@@ -112,7 +116,7 @@ def prepare_exports(input_list, pipeline_root, patient):
                     "output_pixels": output_size,
                     "nominal_output_mpp": source_mpp * SOURCE_PIXELS / output_size,
                     "output_dir": (Path(patient_id) / case / f"from_{resolution}").as_posix(),
-                    "tile_count": len(plan["locations"]),
+                    "tile_count": tile_count,
                     "slide_edge_crops": edge_crops,
                 }
                 jobs.append((slide_path, {**plan, "desired_size": output_size}, info))
@@ -131,6 +135,8 @@ def run_export(args):
         raise ValueError(f"Interpretability output must be outside the source pipeline root: {output}")
 
     jobs = prepare_exports(args.input_list.expanduser(), pipeline_root, args.patient)
+    if not jobs:
+        print("No tiles to export for the selected slides.", flush=True)
     if not args.plan_only:
         output.mkdir(parents=True)
     for slide_path, plan, info in jobs:

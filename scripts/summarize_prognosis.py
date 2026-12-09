@@ -68,15 +68,16 @@ def prognosis_classes(score_10x, score_40x):
     return label_10x, label_40x, combined
 
 
-def combine_patient_reports(output_root, unit_keys):
-    output = output_root / "prognosis.csv"
-    with TemporaryDirectory(prefix=".prognosis-", dir=output_root) as directory:
+def combine_patient_reports(output_root, unit_keys, *, output=None):
+    if output is None:
+        output = output_root / "prognosis.csv"
+    with TemporaryDirectory(prefix=".prognosis-", dir=output.parent) as directory:
         staged = Path(directory) / output.name
         with staged.open("x", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
             writer.writerow(COLUMNS)
             for unit_key in unit_keys:
-                source = output_root / unit_key / output.name
+                source = output_root / unit_key / "prognosis.csv"
                 with source.open(encoding="utf-8", newline="") as patient_report:
                     reader = csv.reader(patient_report, strict=True)
                     if tuple(next(reader, ())) != COLUMNS:
