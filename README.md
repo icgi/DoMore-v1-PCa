@@ -128,6 +128,37 @@ The run writes `kaplan_meier_combined.png` with at-risk counts and four aggregat
 
 Unavailable estimates are blank with a reason in `status`. Cox results are withheld for an absent Good reference, no events in any represented group, or an unreliable fit; the plot and independently estimable metrics are still exported. The joint Wald test uses the fitted covariance matrix and the number of fitted coefficients. Scanner splits, clinical covariates, and fixed-horizon classification metrics are not included.
 
+### Clinical Cox analysis (R)
+
+Use this separate analysis to estimate univariable and adjusted hazard ratios for DoMore-v1-PCa and standard clinical markers. Install R with the `survival` package (included with R's recommended packages). The synthetic checks were run with R 3.6.3 and `survival` 3.1-8. From the repository root:
+
+```bash
+Rscript --vanilla scripts/statistical_analysis/stats_analysis.R \
+    /path/to/clinical_cox_input.csv \
+    results/statistical_analysis/clinical_cox
+```
+
+Use a fresh output directory and keep the clinical CSV outside version control. [The CSV template](examples/clinical_cox_input_template.csv) contains headers only. Join the saved prognosis, follow-up, and clinical data before running the command, with one row per unique `patient_id`. The script reads the following fields by name, not by position:
+
+| Field | Encoding |
+| --- | --- |
+| `time_to_event`, `event` | Follow-up from surgery in years, nonnegative; `1`/`True` for biochemical recurrence and `0`/`False` for censored |
+| `DoMore-v1-PCa_10x_score`, `DoMore-v1-PCa_40x_score` | Saved probabilities in `[0, 1]`; their arithmetic mean is the continuous marker (HR per 1.0 increase) |
+| `DoMore-v1-PCa_combined_class` | `Good` (reference), `Uncertain`, `Poor`; legacy `agree_good`, `disagree`, `agree_poor` are also accepted |
+| `age_10`, `psa_preop_log2` | Age already divided by 10 (HR per decade) and preoperative PSA already log2-transformed (HR per doubling) |
+| `gleason_grade_group` | `1` through `5`, with `2` as reference |
+| `epe`, `svi`, `surgical_margins`, `lni` | `0`/`False` (reference) or `1`/`True` |
+| `capra_s_cat` | `low` (reference), `intermediate`, `high` |
+
+| Output | Contents |
+| --- | --- |
+| `cox_models.csv` | Per-model sample, exclusion and event counts, apparent concordance, and fit status |
+| `cox_coefficients.csv` | Hazard ratios, 95% confidence intervals, and two-sided coefficient Wald p-values |
+| `cox_wald_tests.csv` | Overall Wald chi-square tests for each adjusted term and for univariable Gleason, CAPRA-S, and categorical DoMore |
+| `cox_summaries.txt` | Formulas, R and `survival` versions, and full summaries for successful fits |
+
+Check the `status` columns before interpreting the estimates. The script does not switch references when a reference level is absent or export coefficients from fits with convergence warnings. Other unobserved categories do not produce a contrast. Run the synthetic regression check with `Rscript --vanilla tests/test_clinical_cox.R`.
+
 ## Interpretability analysis
 
 This analysis compares tile appearance with DoMore-v1-PCa tile scores, using a completed batch from [Many patients](#many-patients). It:
