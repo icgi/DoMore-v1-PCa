@@ -103,19 +103,30 @@ A batch run also writes `<OUTPUT_ROOT>/pipeline.log` and, once every patient has
 
 ## Statistical analysis
 
-Plot biochemical recurrence-free survival for the Good, Uncertain, and Poor groups of a completed batch. This requires Python 3.11:
+From the repository root, plot biochemical recurrence-free survival and export survival statistics for the Good, Uncertain, and Poor groups of a completed batch. This requires Python 3.11:
 
 ```bash
 python3.11 -m venv "$HOME/.venvs/domore-statistics"
 "$HOME/.venvs/domore-statistics/bin/python" -m pip install -r requirements-statistics.txt
 
-"$HOME/.venvs/domore-statistics/bin/python" -m scripts.statistical_analysis.plot_combined_kaplan_meier \
+"$HOME/.venvs/domore-statistics/bin/python" -m scripts.statistical_analysis.run_survival_analysis \
     --prognosis-root results/pipeline/batch \
     --outcomes-csv /path/to/outcomes.csv \
     --output-dir results/statistical_analysis/kaplan_meier
 ```
 
-The outcomes CSV needs the columns `patient_id`, `time_to_event` (years after surgery), and `event` (`1` for biochemical recurrence, `0` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient in the batch needs exactly one row.
+The outcomes CSV needs `patient_id`, `time_to_event` (years after surgery), and `event` (`1`/`True` for biochemical recurrence, `0`/`False` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient with a completed prognosis report needs exactly one matching row. Outcome records without a report are not plotted. Use a fresh output directory outside the batch. Omit `--outcomes-csv` to export just the combined `prognosis.csv` without plotting dependencies.
+
+The run writes `kaplan_meier_combined.png` with at-risk counts and four aggregate tables:
+
+| File | Contents |
+| --- | --- |
+| `concordance.csv` | Harrell's C-index for each resolution's continuous score and binary class, the ordered combined class, and the Cox model evaluated on its fitted cohort |
+| `cox_summary.csv` | Unadjusted Cox hazard ratios versus Good, 95% confidence intervals, and two-sided Wald p-values |
+| `overall_tests.csv` | Cox joint Wald and likelihood-ratio tests, and the log-rank test |
+| `km_summary.csv` | Group sizes, events, censoring, and 5- and 10-year estimates with 95% confidence intervals and end-of-period at-risk counts |
+
+Unavailable estimates are blank with a reason in `status`. Cox results are withheld for an absent Good reference, no events in any represented group, or an unreliable fit; the plot and independently estimable metrics are still exported. The joint Wald test uses the fitted covariance matrix and the number of fitted coefficients. Scanner splits, clinical covariates, and fixed-horizon classification metrics are not included.
 
 ## Interpretability analysis
 

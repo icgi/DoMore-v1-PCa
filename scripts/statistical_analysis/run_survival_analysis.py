@@ -1,4 +1,4 @@
-"""Export paired 10x/40x prognosis reports and optionally plot Kaplan-Meier survival."""
+"""Analyze paired 10x/40x prognosis with Kaplan-Meier plots and survival statistics."""
 
 import argparse
 import csv
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from scripts.summarize_prognosis import COLUMNS, combine_patient_reports
+from scripts.statistical_analysis.survival_statistics import save_survival_statistics
 
 
 GROUPS = {
@@ -18,15 +19,15 @@ OUTCOME_COLUMNS = ("patient_id", "time_to_event", "event")
 EVENT_VALUES = {"0": 0, "false": 0, "1": 1, "true": 1}
 
 
-def load_survival_groups(prognosis, outcomes_csv):
+def load_survival_cohort(prognosis, outcomes_csv):
     with prognosis.open(encoding="utf-8", newline="") as handle:
-        patient_groups = {row["UnitKey"]: row[COLUMNS[-1]] for row in csv.DictReader(handle)}
+        predictions = {row["UnitKey"]: row for row in csv.DictReader(handle)}
 
-    unknown_count = sum(group not in GROUPS for group in patient_groups.values())
+    unknown_count = sum(row[COLUMNS[-1]] not in GROUPS for row in predictions.values())
     if unknown_count:
         raise ValueError(f"Invalid combined prognosis class for {unknown_count} patient(s).")
 
-    groups = {name: [] for name in GROUPS}
+    cohort = []
     matched = set()
     with outcomes_csv.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle, strict=True)
@@ -36,7 +37,7 @@ def load_survival_groups(prognosis, outcomes_csv):
             patient_id = row["patient_id"]
             if not patient_id or not patient_id.strip():
                 raise ValueError(f"Blank patient_id at outcomes CSV line {reader.line_num}.")
-            if patient_id not in patient_groups:
+            if patient_id not in predictions:
                 continue
             if patient_id in matched:
                 raise ValueError(f"Duplicate patient_id for the prognosis cohort at outcomes CSV line {reader.line_num}.")
@@ -49,17 +50,34 @@ def load_survival_groups(prognosis, outcomes_csv):
             event = EVENT_VALUES.get((row["event"] or "").strip().lower())
             if event is None:
                 raise ValueError(f"Expected event 0/1 or False/True at outcomes CSV line {reader.line_num}.")
-            groups[patient_groups[patient_id]].append((duration, event))
+            cohort.append({**predictions[patient_id], "time_to_event": duration, "event": event})
             matched.add(patient_id)
 
-    missing_count = len(patient_groups) - len(matched)
+    missing_count = len(predictions) - len(matched)
     if missing_count:
-        raise ValueError(f"Missing outcomes for {missing_count} of {len(patient_groups)} prognosis patient(s).")
+        raise ValueError(f"Missing outcomes for {missing_count} of {len(predictions)} prognosis patient(s).")
+    return cohort
+
+
+def group_survival(cohort):
+    groups = {name: [] for name in GROUPS}
+    for row in cohort:
+        groups[row[COLUMNS[-1]]].append((row["time_to_event"], row["event"]))
     return groups
 
 
-def kaplan_meier_combined(groups):
+def fit_kaplan_meier(groups):
     from lifelines import KaplanMeierFitter
+
+    fitters = {}
+    for group, (label, _) in GROUPS.items():
+        if groups[group]:
+            durations, events = zip(*groups[group])
+            fitters[group] = KaplanMeierFitter().fit(durations, event_observed=events, label=label)
+    return fitters
+
+
+def kaplan_meier_combined(groups, *, fitters=None):
     from lifelines.plotting import add_at_risk_counts
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -68,13 +86,10 @@ def kaplan_meier_combined(groups):
     figure = Figure(figsize=(7.5, 5))
     FigureCanvasAgg(figure)
     ax = figure.subplots()
-    fitters = []
-    for group, (label, color) in GROUPS.items():
-        if groups[group]:
-            durations, events = zip(*groups[group])
-            fitter = KaplanMeierFitter().fit(durations, event_observed=events, label=label)
-            fitter.plot_survival_function(ax=ax, ci_show=False, color=color)
-            fitters.append(fitter)
+    if fitters is None:
+        fitters = fit_kaplan_meier(groups)
+    for group, fitter in fitters.items():
+        fitter.plot_survival_function(ax=ax, ci_show=False, color=GROUPS[group][1])
 
     last_follow_up = max(duration for rows in groups.values() for duration, _ in rows)
     last_tick = max(16, 2 * math.ceil(last_follow_up / 2))
@@ -89,15 +104,13 @@ def kaplan_meier_combined(groups):
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.legend(loc="lower left", frameon=False)
-    add_at_risk_counts(*fitters, ax=ax, xticks=ticks, rows_to_show=["At risk"],
+    add_at_risk_counts(*fitters.values(), ax=ax, xticks=ticks, rows_to_show=["At risk"],
                        at_risk_count_from_start_of_period=False)
     figure.tight_layout()
     return figure
 
 
 def save_plots(figure, output_dir):
-    from matplotlib import rc_context
-
     figure.savefig(output_dir / "kaplan_meier_combined.png", bbox_inches="tight", dpi=300)
 
 
@@ -124,16 +137,19 @@ def main():
         print(f"Wrote {len(patients)} patient rows to {prognosis}", flush=True)
 
         if args.outcomes_csv is None:
-            print("No --outcomes-csv supplied; skipped Kaplan-Meier plot.")
+            print("No --outcomes-csv supplied; skipped Kaplan-Meier plot and survival statistics.")
             return
 
-        groups = load_survival_groups(prognosis, args.outcomes_csv)
+        cohort = load_survival_cohort(prognosis, args.outcomes_csv)
+        groups = group_survival(cohort)
         try:
-            save_plots(kaplan_meier_combined(groups), output_dir)
+            fitters = fit_kaplan_meier(groups)
+            save_plots(kaplan_meier_combined(groups, fitters=fitters), output_dir)
+            save_survival_statistics(cohort, groups, fitters, output_dir)
         except ImportError as error:
-            raise ValueError("Plotting requires the packages in requirements-statistics.txt.") from error
+            raise ValueError("Survival analysis requires the packages in requirements-statistics.txt.") from error
         counts = ", ".join(f"{group}: {len(rows)}" for group, rows in groups.items())
-        print(f"Wrote combined Kaplan-Meier PNG and SVG to {output_dir} ({counts}).")
+        print(f"Wrote combined Kaplan-Meier PNG and four statistics CSVs to {output_dir} ({counts}).")
     except (OSError, ValueError, csv.Error) as error:
         parser.exit(1, f"Kaplan-Meier export error: {error}\n")
 
