@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-INPUT_LIST="input_list2.csv"
-PIPELINE_ROOT="results_test/S72"
-OUTPUT_ROOT="results_test/UNI-S72_4"
+INPUT_LIST="examples/input_list.csv"
+PIPELINE_ROOT="results/pipeline/batch"
+OUTPUT_ROOT=""
 PATIENT=""
 PLAN_ONLY=false
 GPU="0"
 BATCH_SIZE=16
-N_CLUSTERS=12
+N_CLUSTERS=100
 PRECISION="half"
 CHECKPOINT="${DOMORE_UNI_CHECKPOINT:-}"
 CHECKPOINT_SHA256="${DOMORE_UNI_CHECKPOINT_SHA256:-}"

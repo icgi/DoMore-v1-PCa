@@ -121,6 +121,65 @@ python3.11 -m venv "$HOME/.venvs/domore-statistics"
 
 The outcomes CSV needs the columns `patient_id`, `time_to_event` (years after surgery), and `event` (`1` for biochemical recurrence, `0` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient in the batch needs exactly one row; extra patients are ignored. Choose a new output directory outside the batch. It will contain the combined `prognosis.csv` and the curves as `kaplan_meier_combined.png`.
 
+## Interpretability analysis
+
+This analysis compares tile appearance with DoMore-v1-PCa tile scores, using a completed batch from [Many patients](#many-patients). It:
+
+1. Re-reads each 10x and 40x tile area from the slide at 20x (about 0.48 µm/pixel), giving 1024 x 1024 tiles for 10x and 256 x 256 tiles for 40x.
+2. Extracts a UNI v1 feature vector for each tile.
+3. Groups the tiles of each magnification into clusters with k-means (100 clusters by default).
+4. Adds each tile's DoMore-v1-PCa score (the mean of the five ensemble models) and summarizes the scores for each cluster.
+
+### Setup
+
+- **UNI v1 weights:** request access from the [UNI authors](https://huggingface.co/MahmoodLab/UNI) and place `pytorch_model.bin` in `models/uni/`.
+- **UNI Docker image:** UNI runs in a Docker image with GPU access that must already exist locally; it is never pulled automatically. The image needs PyTorch, torchvision, timm, h5py, and opencv-python-headless. Pass its name with `--image`.
+- **Clustering environment (Python 3.11):**
+
+    ```bash
+    python3.11 -m venv "$HOME/.venvs/domore-clustering"
+    "$HOME/.venvs/domore-clustering/bin/python" -m pip install -r requirements-clustering.txt
+    ```
+
+The tile export also uses the tiling environment from [Installation](#installation).
+
+### Run
+
+Set `INPUT_LIST` and `PIPELINE_ROOT` at the top of [scripts/run_interpretability_pipeline_local.sh](scripts/run_interpretability_pipeline_local.sh) to the CSV and `OUTPUT_ROOT` of the batch. Then run:
+
+```bash
+bash scripts/run_interpretability_pipeline_local.sh --image your-uni-image --batch-size 1
+```
+
+Add `--plan-only` to check the inputs without writing anything. `--help` lists the other options, including `--patient`, `--gpu`, and `--n-clusters`. The 10x tiles are passed to UNI at their full 1024 x 1024 size, so start with `--batch-size 1` and increase it only if GPU memory allows.
+
+Each run writes to a new folder, `results/interpretability/run_<time>_<id>/`, printed at the start of the run:
+
+| Folder | Contents |
+| --- | --- |
+| `tiles/` | 20x tiles and `export_index.json` |
+| `features/` | UNI features (one HDF5 file per slide and magnification) and `feature_index.json` |
+| `clusters/` | Cluster centres for each magnification and `tile_clusters.csv` with each tile's cluster |
+| `histotyping/` | `tile_clusters_with_histotyping.csv` with each tile's score, and score summaries for each cluster |
+
+### Figures
+
+Both figure scripts use one Python 3.11 environment. Set `RUN` to the folder of a completed run:
+
+```bash
+python3.11 -m venv "$HOME/.venvs/domore-figures"
+"$HOME/.venvs/domore-figures/bin/python" -m pip install -r requirements-clustering.txt -r requirements-figures.txt
+
+RUN=results/interpretability/run_<time>_<id>
+"$HOME/.venvs/domore-figures/bin/python" scripts/supercluster_analysis.py --run-root "$RUN"
+"$HOME/.venvs/domore-figures/bin/python" scripts/plot_cluster_tile_summary.py \
+    --histotyping-root "$RUN/histotyping" --tiles-root "$RUN/tiles" \
+    --output-root "$RUN/cluster_tile_figures"
+```
+
+- `supercluster_analysis.py` groups similar clusters into superclusters, using both the UNI cluster centres and the median tile score. For each magnification it writes a figure, a membership CSV, and a provenance file to `$RUN/superclusters/lowres/` and `$RUN/superclusters/highres/`.
+- `plot_cluster_tile_summary.py` writes one PDF per magnification. For each cluster, it shows the tile score distribution and the six tiles closest to the cluster centre, with at most two tiles per patient.
+
 ## Data protection
 
 Logs and outputs contain slide names and file paths. Keep slides, clinical data, and results in access-controlled storage and out of Git.
