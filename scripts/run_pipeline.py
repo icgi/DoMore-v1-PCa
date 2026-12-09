@@ -256,7 +256,7 @@ def main():
     for resolution in RESOLUTIONS:
         model = ROOT / MODEL_DIR / resolution / "ensemble.pb"
         if not model.is_file():
-            parser.error(f"Install the approved frozen ensemble: {model}")
+            parser.error(f"Missing frozen DoMore-v1-PCa ensemble: {model}")
 
     try:
         run_pipeline(args)

@@ -231,7 +231,8 @@ def local_image_id(image):
                                capture_output=True, text=True)
     digest = inspected.stdout.strip()
     if inspected.returncode or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise RuntimeError(f"Cannot resolve the approved local UNI image {image!r}; no image will be pulled. "
+        raise RuntimeError(f"UNI Docker image not found locally: {image!r}. Build or pull an image with the "
+                           "UNI runtime and pass it with --image; no image is pulled automatically. "
                            f"{inspected.stderr.strip()}")
     return digest
 
@@ -261,8 +262,8 @@ def docker_command(args, tiles_root, output_root, checkpoint, image_id, metadata
 def run_container(args, tiles_root, output_root):
     checkpoint = args.checkpoint.expanduser().resolve()
     if not checkpoint.is_file():
-        raise ValueError(f"UNI v1 checkpoint not found: {checkpoint}. Place the approved weights in models/uni/ "
-                         "or pass --checkpoint.")
+        raise ValueError(f"UNI v1 checkpoint not found: {checkpoint}. Download pytorch_model.bin from "
+                         "https://huggingface.co/MahmoodLab/UNI into models/uni/ or pass --checkpoint.")
     image_id = local_image_id(args.image)
     metadata = {"tiles_root": str(tiles_root), "export_index": str(tiles_root / "export_index.json"),
                 "checkpoint_path": str(checkpoint), "image_id": image_id, "host_gpu": args.gpu}
@@ -283,9 +284,9 @@ def main(argv=None):
     parser.add_argument("--patient", help="Only include this patient ID from the export index")
     parser.add_argument("--plan-only", action="store_true", help="Validate and list inputs without loading a model")
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT,
-                        help="Approved UNI v1 weights (default: models/uni/pytorch_model.bin)")
+                        help="UNI v1 weights (default: models/uni/pytorch_model.bin)")
     parser.add_argument("--checkpoint-sha256", help="Optional expected hash for the UNI checkpoint")
-    parser.add_argument("--image", default=DEFAULT_IMAGE, help="Approved, already cached feature extraction image")
+    parser.add_argument("--image", default=DEFAULT_IMAGE, help="Local Docker image with the UNI runtime (never pulled)")
     parser.add_argument("--gpu", type=int, default=0, help="Host GPU index")
     parser.add_argument("--batch-size", type=int, default=16, help="Tiles per UNI inference batch")
     parser.add_argument("--precision", choices=("half", "full"), default="half",

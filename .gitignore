@@ -221,24 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-# Local Python environment
-/.venv-segmentation/
-/.github/copilot-instructions.md
 
-# Model checkpoints
+# Model checkpoints downloaded during setup
 /models/uni/
 /models/segmentation/
 
 # Patient data and generated results
 /data/
-/test
-/clinical_data.csv
 /results/
-/results_test/
 /cache/
 /input_list.csv
-/input_list2.csv
-/docs/
-/scripts/statistical_analysis/evaluate_new_test_results_combined_jan2024_rev2.ipynb
-/10x.ipynb
-/readme_detailed.md

@@ -105,7 +105,7 @@ A batch run also writes `<OUTPUT_ROOT>/pipeline.log` and, once every patient has
 | `DoMore-v1-PCa_10x_class`, `DoMore-v1-PCa_40x_class` | `Poor` if the score is above 0.474 (10x) or 0.419 (40x); otherwise `Good` |
 | `DoMore-v1-PCa_combined_class` | `Good` or `Poor` if both magnifications agree; `Uncertain` if they disagree |
 
-## Kaplan-Meier analysis
+## Statistical analysis
 
 Plot biochemical recurrence-free survival for the Good, Uncertain, and Poor groups of a completed batch. This requires Python 3.11:
 
@@ -119,7 +119,7 @@ python3.11 -m venv "$HOME/.venvs/domore-statistics"
     --output-dir results/statistical_analysis/kaplan_meier
 ```
 
-The outcomes CSV needs the columns `patient_id`, `time_to_event` (years after surgery), and `event` (`1` for biochemical recurrence, `0` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient in the batch needs exactly one row; extra patients are ignored. Choose a new output directory outside the batch. It will contain the combined `prognosis.csv` and the curves as `kaplan_meier_combined.png`.
+The outcomes CSV needs the columns `patient_id`, `time_to_event` (years after surgery), and `event` (`1` for biochemical recurrence, `0` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient in the batch needs exactly one row.
 
 ## Interpretability analysis
 
