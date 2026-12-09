@@ -1,0 +1,4 @@
+patient_id,scan_location
+patient_001,/path/to/slides/patient_001_slideA.svs
+patient_001,/path/to/slides/patient_001_slideB.svs
+patient_002,/path/to/slides/patient_002_slideA.svs

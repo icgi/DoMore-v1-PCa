@@ -1,0 +1,15 @@
+[
+    {
+        "UnitKey": "patient_001",
+        "ScanPaths": [
+            "../results/normalization/tiles/macenko/patient_001_slideA/LOWRES",
+            "../results/normalization/tiles/macenko/patient_001_slideB/LOWRES"
+        ]
+    },
+    {
+        "UnitKey": "patient_002",
+        "ScanPaths": [
+            "../results/normalization/tiles/macenko/patient_002_slideA/LOWRES"
+        ]
+    }
+]

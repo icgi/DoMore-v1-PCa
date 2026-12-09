@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-INPUT_LIST="input_list2.csv"
-GPUS=(0 1 2 3 4 5 6 7)
+INPUT_LIST="example/input_list.csv"
+GPUS=(0 1)
 BATCH_SIZE=10
 READ_WORKERS=2
 FAST_MERGE=true
-OUTPUT_ROOT="results_test/S72/"
+OUTPUT_ROOT="results"
 PYTHON="python3"
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
