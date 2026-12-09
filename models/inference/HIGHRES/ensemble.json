@@ -1,0 +1,18 @@
+{
+    "resolution": "HIGHRES",
+    "sha256": "7a62625a9687fdc1e05b734ed721a8290cad321c64d3d42bf1f25bc18d68d011",
+    "output_tensors": [
+        "model0/conv_20/Conv/BiasAdd:0",
+        "model1/conv_20/Conv/BiasAdd:0",
+        "model2/conv_20/Conv/BiasAdd:0",
+        "model3/conv_20/Conv/BiasAdd:0",
+        "model4/conv_20/Conv/BiasAdd:0"
+    ],
+    "final_softmaxs": [
+        "model0/final/softmax:0",
+        "model1/final/softmax:0",
+        "model2/final/softmax:0",
+        "model3/final/softmax:0",
+        "model4/final/softmax:0"
+    ]
+}
