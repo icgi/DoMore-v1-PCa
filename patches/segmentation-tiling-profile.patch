@@ -1,0 +1,210 @@
+diff --git a/preprocess/scan_tiling/perform_tiling.py b/preprocess/scan_tiling/perform_tiling.py
+--- a/preprocess/scan_tiling/perform_tiling.py
++++ b/preprocess/scan_tiling/perform_tiling.py
+@@ -32,7 +32,11 @@ def get_image_tile(
+     col_range: range,
+     target_tile_height: int,
+     target_tile_width: int,
++    *,
++    phase_times=None,
+ ) -> np.ndarray:
++    from time import perf_counter
++
+     # Default background value is used in empty regions only
+     # - if the scan file contain empty regions
+     # - and if openslide property PROPERTY_NAME_BACKGROUND_COLOR is not present
+@@ -50,13 +54,17 @@ def get_image_tile(
+         read_tile_height,
+         read_tile_width,
+         bg_value,
++        phase_times=phase_times,
+     )
+ 
+     # Do extra resizing to fit output shape exactly
++    resize_started = perf_counter() if phase_times is not None else 0.0
+     target_tile = cv2.resize(
+         read_tile,
+         (target_tile_width, target_tile_height),
+         interpolation=cv2.INTER_AREA,
+     )
++    if phase_times is not None:
++        phase_times["resize_s"] += perf_counter() - resize_started
+ 
+     return target_tile
+@@ -238,3 +246,7 @@
+ def tile_scan_indirectly(
+-    sample: Case, conf: Configuration, increase_level: bool = False
++    sample: Case,
++    conf: Configuration,
++    increase_level: bool = False,
++    *,
++    read_workers: int = 1,
+ ) -> int:
+@@ -248,4 +260,7 @@
+     tile_scan_directly for this use case. See tile_scan_indirectly for recommendations.
+     """
++    from concurrent.futures import ThreadPoolExecutor
++    from time import perf_counter
++
+     output_scan_dir = sample.scan_output
+     output_scan_dir.mkdir(parents=True, exist_ok=True)
+@@ -321,42 +336,79 @@
+             )
+         read_factor = scan.level_downsamples[read_level]
+-
++
++        assembly_started = perf_counter()
+         target_image = np.zeros(
+             (target_scan_height, target_scan_width, 3), dtype=np.uint8
+         )
+-
+-        # Tile scan
+-        count = 0
+-        for i, lvl0_row_range in enumerate(lvl0_row_ranges):
+-            target_row_start = i * target_tile_height
+-            if i == num_vertical_tiles - 1:
+-                this_tile_height = target_scan_height - target_row_start
+-            else:
+-                this_tile_height = target_tile_height
+-            target_row_end = target_row_start + this_tile_height
+-
+-            for j, lvl0_col_range in enumerate(lvl0_col_ranges):
+-                target_col_start = j * target_tile_width
+-                if j == num_horisontal_tiles - 1:
+-                    this_tile_width = target_scan_width - target_col_start
+-                else:
+-                    this_tile_width = target_tile_width
+-                target_col_end = target_col_start + this_tile_width
+-
+-                target_image[
+-                    target_row_start:target_row_end,
+-                    target_col_start:target_col_end,
+-                    :,
+-                ] = get_image_tile(
+-                    scan,
+-                    read_level,
+-                    read_factor,
+-                    lvl0_row_range,
+-                    lvl0_col_range,
+-                    this_tile_height,
+-                    this_tile_width,
+-                )
+-
++
++        def fill_rows(source, first_row, stop_row):
++            phase_times = dict(read_decode_s=0.0, alpha_bgr_s=0.0, resize_s=0.0, canvas_write_s=0.0)
++            for row_index in range(first_row, stop_row):
++                lvl0_row_range = lvl0_row_ranges[row_index]
++                target_row_start = row_index * target_tile_height
++                if row_index == num_vertical_tiles - 1:
++                    this_tile_height = target_scan_height - target_row_start
++                else:
++                    this_tile_height = target_tile_height
++                target_row_end = target_row_start + this_tile_height
++
++                for col_index, lvl0_col_range in enumerate(lvl0_col_ranges):
++                    target_col_start = col_index * target_tile_width
++                    if col_index == num_horisontal_tiles - 1:
++                        this_tile_width = target_scan_width - target_col_start
++                    else:
++                        this_tile_width = target_tile_width
++                    target_col_end = target_col_start + this_tile_width
++
++                    tile = get_image_tile(
++                        source,
++                        read_level,
++                        read_factor,
++                        lvl0_row_range,
++                        lvl0_col_range,
++                        this_tile_height,
++                        this_tile_width,
++                        phase_times=phase_times,
++                    )
++                    write_started = perf_counter()
++                    target_image[
++                        target_row_start:target_row_end,
++                        target_col_start:target_col_end,
++                        :,
++                    ] = tile
++                    phase_times["canvas_write_s"] += perf_counter() - write_started
++            return phase_times
++
++        def fill_final_rows(first_row):
++            with openslide.open_slide(str(sample.scan)) as source:
++                return fill_rows(source, first_row, num_vertical_tiles)
++
++        active_readers = 1
++        if read_workers == 2 and num_vertical_tiles > 1:
++            active_readers = 2
++            split_row = (num_vertical_tiles + 1) // 2
++            with ThreadPoolExecutor(max_workers=1) as executor:
++                final_rows = executor.submit(fill_final_rows, split_row)
++                reader_times = (fill_rows(scan, 0, split_row), final_rows.result())
++        else:
++            reader_times = (fill_rows(scan, 0, num_vertical_tiles),)
++
++        log.info(
++            "Tiling profile: assembly_s=%.3f read_blocks=%d read_level=%d "
++            "buffer_width=%d buffer_height=%d buffer_bytes=%d read_workers=%d",
++            perf_counter() - assembly_started, num_vertical_tiles * num_horisontal_tiles,
++            read_level, target_scan_width, target_scan_height, target_image.nbytes,
++            active_readers,
++        )
++        for reader_index, phase_times in enumerate(reader_times, start=1):
++            log.info(
++                "Tiling profile: reader=%d read_decode_s=%.3f alpha_bgr_s=%.3f resize_s=%.3f canvas_write_s=%.3f",
++                reader_index, phase_times["read_decode_s"], phase_times["alpha_bgr_s"],
++                phase_times["resize_s"], phase_times["canvas_write_s"],
++            )
++
++        output_started = perf_counter()
++        encode_write_s = 0.0
+         # Tile target image
+         target_tile_height = min(target_scan_height, conf.target_height)
+         target_tile_width = min(target_scan_width, conf.target_width)
+@@ -392,9 +444,18 @@
+             if len(conf.discard_homogeneous_tiles) > 0:
+                 if not any([np.all(tile == v) for v in conf.discard_homogeneous_tiles]):
++                    write_started = perf_counter()
+                     write_tile(output_path, tile)
++                    encode_write_s += perf_counter() - write_started
+                     count += 1
+             else:
++                write_started = perf_counter()
+                 write_tile(output_path, tile)
++                encode_write_s += perf_counter() - write_started
+                 count += 1
+-
++
++        log.info(
++            "Tiling profile: output_s=%.3f encode_write_s=%.3f tiles_written=%d",
++            perf_counter() - output_started, encode_write_s, count,
++        )
++
+     return count
+@@ -534,14 +595,24 @@
+ def tile_scan(
+     sample: Case,
+     conf: Configuration,
+     increase_level: bool = False,
++    *,
++    read_workers: Optional[int] = None,
+ ) -> int:
++    if read_workers is not None and (read_workers not in (1, 2) or increase_level):
++        raise ValueError("Experimental tiling requires one or two readers at the original level")
+     if (
+         conf.target_mpp >= 1
+         and conf.tiling_mode == TilingMode.OVERLAP
+         and not conf.tile_inside_mask
+     ):
+-        tile_count = tile_scan_indirectly(sample, conf, increase_level)
++        tile_count = tile_scan_indirectly(
++            sample, conf, increase_level, read_workers=read_workers or 1
++        )
+     else:
++        if read_workers is not None:
++            raise ValueError(
++                "Experimental tiling readers require indirect overlap tiling without a mask"
++            )
+         tile_count = tile_scan_directly(sample, conf, increase_level)
+     return tile_count

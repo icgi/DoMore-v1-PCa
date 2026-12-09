@@ -1,0 +1,78 @@
+diff --git a/full_scan_segmentation.py b/full_scan_segmentation.py
+--- a/full_scan_segmentation.py
++++ b/full_scan_segmentation.py
+@@ -426,55 +426,47 @@
+ def merge_inference_tiles(paths: Paths, config: Config):
+-    # NOTE: We copy the tile folder of interest to a new name
+-    # Folder from tile inference: `probability_maps_class-255
+-    # Expected folder in merging: '<scan name>' which is also common tile name prefix
+-    # Symlinking did not work (docker issue?). Renaming does work, but the tile
+-    # inference program looks for a folder with the name 'probability_maps_class-255'
+-    # and retiles if it does not exist.
+-    # Copying should be cheap, so this is done until something better is implemented
+-    # TODO: This results in a duplication which might be confusion, and it is currently
+-    # solved by deleting 'existing' before renaming 'expected' to 'existing'
+     existing = paths.tile_inference.joinpath("probability_maps_class-255")
+     expected = paths.tile_inference.joinpath(paths.scan_name)
+-    if not expected.exists():
+-        shutil.copytree(existing, expected)
+-    # Extra verification step
+-    ok = compare_file_collections(
+-        paths.scan_tiles,
+-        expected,
+-        ".jpg",
+-        ".png",
+-        True,
+-    )
+-    if not ok:
+-        raise ValueError(f"In expected tile folder: {expected}")
+-    log.info(f"Merge tiles in '{expected}'")
+-
++
+     factor = 5  # Tiles are 1 MPP, downsampled scans are 5 MPP
+     program_path = str(
+         paths.src_root.joinpath(
+             "preprocess/tile_with_overlap/target/release/tile_with_overlap"
+         )
+     )
++    if expected.exists() or expected.is_symlink():
++        raise FileExistsError(f"Merge input already exists: {expected}")
++    existing.rename(expected)
+     try:
++        ok = compare_file_collections(
++            paths.scan_tiles,
++            expected,
++            ".jpg",
++            ".png",
++            True,
++        )
++        if not ok:
++            raise ValueError(f"In expected tile folder: {expected}")
++        log.info(f"Merge tiles in '{expected}'")
++
+         env = {"RAYON_NUM_THREADS": f"{config.merge_threads}"}
+         command = [
+             program_path,
+             "--input",
+             str(expected),
+             "--output",
+             str(paths.raw_probability),
+             "--reference",
+             str(paths.downsampled_scan),
+             "--reference_factor",
+             str(factor),
+             "--restore",
+             "distance",
+         ]
+         run_command(command, config.verbose, env)
+-        shutil.rmtree(existing)
+-        os.rename(expected, existing)
+     except subprocess.CalledProcessError as err:
+         raise ChildProcessError(err)
++    finally:
++        expected.rename(existing)
+-
+-
++
++
+ def segment_probability(paths: Paths, config: Config):

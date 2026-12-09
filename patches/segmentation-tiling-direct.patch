@@ -1,0 +1,83 @@
+diff --git a/preprocess/scan_tiling/perform_tiling.py b/preprocess/scan_tiling/perform_tiling.py
+--- a/preprocess/scan_tiling/perform_tiling.py
++++ b/preprocess/scan_tiling/perform_tiling.py
+@@ -464,5 +464,7 @@
+ def tile_scan_directly(
+     sample: Case,
+     conf: Configuration,
+     increase_level: bool = False,
++    *,
++    read_workers: Optional[int] = None,
+ ) -> int:
+@@ -554,7 +556,6 @@
+         read_factor = scan.level_downsamples[read_level]
+-        count = 0
+-        for output_path, target_range in target_ranges.items():
+-            target_row_range = target_range[0]
+-            target_col_range = target_range[1]
++
++        def write_target(source, job):
++            output_path, (target_row_range, target_col_range) = job
+             lvl0_row_range = scale_range(
+                 target_row_range, target_lvl0_factor_y, lvl0_scan_height
+@@ -572,5 +573,5 @@
+             )
+             target_scan_tile = get_image_tile(
+-                scan,
++                source,
+                 read_level,
+                 read_factor,
+@@ -582,14 +583,32 @@
+-            if len(conf.discard_homogeneous_tiles) > 0:
+-                if not any(
+-                    [
+-                        np.all(target_scan_tile == v)
+-                        for v in conf.discard_homogeneous_tiles
+-                    ]
+-                ):
+-                    write_tile(output_path, target_scan_tile)
+-                    count += 1
+-            else:
+-                write_tile(output_path, target_scan_tile)
+-                count += 1
++            if any(np.all(target_scan_tile == value) for value in conf.discard_homogeneous_tiles):
++                return False
++            write_tile(output_path, target_scan_tile)
++            return True
+ 
++        if read_workers is None:
++            return sum(write_target(scan, job) for job in target_ranges.items())
++
++        from concurrent.futures import ThreadPoolExecutor
++        from time import perf_counter
++
++        jobs = list(target_ranges.items())
++        active_readers = min(read_workers, len(jobs))
++        started = perf_counter()
++
++        def write_group(group):
++            with openslide.open_slide(str(sample.scan)) as source:
++                return sum(write_target(source, job) for job in group)
++
++        if active_readers > 1:
++            groups = (jobs[index::active_readers] for index in range(active_readers))
++            with ThreadPoolExecutor(max_workers=active_readers) as executor:
++                count = sum(executor.map(write_group, groups))
++        else:
++            count = sum(write_target(scan, job) for job in jobs)
++
++        log.info(
++            "Tiling profile: direct_s=%.3f read_regions=%d read_level=%d "
++            "read_workers=%d tiles_written=%d",
++            perf_counter() - started, len(jobs), read_level, active_readers, count,
++        )
+     return count
+@@ -608,5 +627,8 @@
+         and not conf.tile_inside_mask
+     ):
++        if read_workers is not None:
++            return tile_scan_directly(sample, conf, read_workers=read_workers)
++
+         tile_count = tile_scan_indirectly(
+             sample, conf, increase_level, read_workers=read_workers or 1
+         )

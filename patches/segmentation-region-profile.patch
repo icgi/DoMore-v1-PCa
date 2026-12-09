@@ -1,0 +1,45 @@
+diff --git a/common/scan_utils.py b/common/scan_utils.py
+--- a/common/scan_utils.py
++++ b/common/scan_utils.py
+@@ -1,6 +1,7 @@
+ import logging
+ import sys
+ from collections import namedtuple
++from time import perf_counter
+ from typing import Any, Mapping, Optional, Sequence, Tuple
+ 
+ import cv2  # type: ignore
+@@ -130,20 +131,27 @@ def read_region(
+     read_height,
+     read_width,
+     bg_value_hex_str,
++    *,
++    phase_times=None,
+ ):
+-    image = np.asarray(
+-        scan.read_region(
+-            (lvl0_start_col, lvl0_start_row),  # in level 0
+-            read_level,
+-            (read_width, read_height),  # in read level
+-        )
++    read_started = perf_counter() if phase_times is not None else 0.0
++    image = scan.read_region(
++        (lvl0_start_col, lvl0_start_row),  # in level 0
++        read_level,
++        (read_width, read_height),  # in read level
+     )
++    color_started = perf_counter() if phase_times is not None else 0.0
++    image = np.asarray(image)
+     bg_value_hex_str = scan.properties.get(
+         openslide.PROPERTY_NAME_BACKGROUND_COLOR, bg_value_hex_str
+     )
+     bg_value = tuple(int(bg_value_hex_str[i : i + 2], 16) for i in [0, 2, 4])
+     image_r = include_alpha(image[:, :, 0], image[:, :, 3], bg_value[0])
+     image_g = include_alpha(image[:, :, 1], image[:, :, 3], bg_value[1])
+     image_b = include_alpha(image[:, :, 2], image[:, :, 3], bg_value[2])
+     image = cv2.merge([image_b, image_g, image_r])
++    if phase_times is not None:
++        color_finished = perf_counter()
++        phase_times["read_decode_s"] += color_started - read_started
++        phase_times["alpha_bgr_s"] += color_finished - color_started
+     return image

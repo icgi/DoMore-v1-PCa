@@ -1,0 +1,35 @@
+diff --git a/preprocess/scan_tiling/parallel_tiling.py b/preprocess/scan_tiling/parallel_tiling.py
+--- a/preprocess/scan_tiling/parallel_tiling.py
++++ b/preprocess/scan_tiling/parallel_tiling.py
+@@ -1,5 +1,6 @@
+ import logging
+ from typing import Sequence
+ import multiprocessing as mp
++import os
+ from pathlib import Path
+ import tempfile
+@@ -61,6 +62,22 @@
+         log.info("Started tiling")
+-
++
+     total_cases = len(cases)
+-
++    read_workers = os.environ.get("DOMORE_TILING_READ_WORKERS")
++    if read_workers is not None:
++        if total_cases != 1 or conf.use_cache:
++            raise ValueError("Experimental tiling readers require one staged scan without the copy queue")
++        import resource
++
++        from perform_tiling import tile_scan
++
++        sample = cases[0]
++        tile_count = tile_scan(sample, conf, read_workers=int(read_workers))
++        if tile_count == 0:
++            raise RuntimeError(f"No tiles created for {sample.scan}")
++        peak_rss_kib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
++        log.info("Tiling profile: tiler_peak_rss_kib=%d", peak_rss_kib)
++        log.info("Created: %d tiles", tile_count)
++        return
++
+     copy_workers = []
+     tile_workers = []
