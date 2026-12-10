@@ -12,7 +12,7 @@ DoMore-v1-PCa uses H&E-stained whole-slide images to predict the risk of biochem
 
 - Linux (x86-64) with an NVIDIA GPU.
 - Docker with the NVIDIA Container Toolkit, usable without `sudo`.
-- Git, `curl`, and Python 3 with `venv`.
+- Git, `curl`, and Python 3.8 or newer with `venv` for tumour segmentation.
 - Python 3.8 for stain normalization, as required by the bundled SPAMS wheel. On Ubuntu, also install `python3.8-venv`, `libblas3`, `liblapack3`, `libgl1`, and `libglib2.0-0`.
 - Python 3.8-3.11 and the OpenSlide library (`libopenslide0` on Ubuntu/Debian) for tiling.
 
@@ -39,6 +39,8 @@ python3 -m venv "$HOME/.venvs/domore-tiling"
 python3.8 -m venv "$HOME/.venvs/domore-normalization"
 "$HOME/.venvs/domore-normalization/bin/python" -m pip install -r requirements-normalization.txt
 ```
+
+Segmentation setup uses `python3` to create its environment. If `python3` is older than 3.8, select an installed interpreter, for example `DOMORE_SEGMENTATION_PYTHON=python3.8 bash scripts/setup_segmentation.sh`. Setup reuses an existing environment, so first move `~/.venvs/domore-v1-pca` aside if it was created with an older Python. To keep it in place, set `DOMORE_VENV_DIR` to a new path and pass that environment's `bin/python` to `run_pipeline.py` with `--segmentation-python`.
 
 The frozen 10x and 40x DoMore-v1-PCa ensembles are included in `models/inference/`. Inference runs in NVIDIA's TensorFlow 1 container (release 22.09, pinned by digest), which Docker pulls automatically on first use.
 
