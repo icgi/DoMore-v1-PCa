@@ -145,6 +145,21 @@ def archive_segmentation_artifacts(segmentation, cases):
     return archive
 
 
+def prune_segmentation_artifacts(segmentation, cases):
+    for case in cases:
+        case_dir = segmentation / case
+        for folder, keep in (
+            (case_dir, {"result_segmentation.png", "segmentation_overlay.png", "run_metadata.json", "downsampled_scan"}),
+            (case_dir / "downsampled_scan", {f"{case}.json"}),
+        ):
+            for artifact in folder.iterdir():
+                if artifact.name not in keep:
+                    if artifact.is_dir() and not artifact.is_symlink():
+                        shutil.rmtree(artifact)
+                    else:
+                        artifact.unlink()
+
+
 def run_stages(args, slides, cases, output, log):
     segmentation = output / "segmentation"
     segmentation_options = []
@@ -162,9 +177,6 @@ def run_stages(args, slides, cases, output, log):
     run_stage("Extract 10x and 40x tiles", args.tiling_python, "-B", SCRIPTS / "plan_tiles.py",
               "--input", *(segmentation / case for case in cases), "--slides", *slides,
               "--output", output / "tiling", "--resolution", "BOTH", "--segmentation-overlay", log=log)
-    archive = archive_segmentation_artifacts(segmentation, cases)
-    log_status(log, f"Segmentation supporting files retained in {archive}")
-
     manifests = {}
     for resolution in RESOLUTIONS:
         folders = normalize_tiles(args.normalization_python, output, cases, resolution, log)
@@ -194,6 +206,12 @@ def run_stages(args, slides, cases, output, log):
     for manifest in manifests.values():
         (output / manifest).unlink()
     log_status(log, "Removed intermediate raw and normalized prognosis tiles")
+    if args.keep_segmentation_artifacts:
+        archive = archive_segmentation_artifacts(segmentation, cases)
+        log_status(log, f"Segmentation supporting files retained in {archive}")
+    else:
+        prune_segmentation_artifacts(segmentation, cases)
+        log_status(log, "Removed intermediate segmentation artifacts")
 
 
 def main():
@@ -205,6 +223,8 @@ def main():
     parser.add_argument("--batch-size", type=int, default=2, help="Inference batch size")
     parser.add_argument("--segmentation-fast-merge", action="store_true",
                         help="Rename the segmentation merge input instead of copying it")
+    parser.add_argument("--keep-segmentation-artifacts", action="store_true",
+                        help="Archive segmentation intermediates for debugging or profiling")
     parser.add_argument("--segmentation-scratch", type=Path,
                         help="Stage segmentation intermediates under this local scratch directory")
     parser.add_argument("--segmentation-profile-tiling", action="store_true",

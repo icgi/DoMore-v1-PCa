@@ -103,12 +103,14 @@ Each patient's output directory contains:
 | --- | --- |
 | `prognosis.csv` | Patient-level prognosis (see below) |
 | `pipeline.log` | Log of all steps |
-| `segmentation/<slide>/` | Tumour mask (`result_segmentation.png`) and its outline on the slide (`segmentation_overlay.png`) |
+| `segmentation/<slide>/` | Tumour mask, overlay, run metadata, and geometry JSON |
 | `tiling/` | Saved 10x and 40x tiling plans used to re-extract tiles from the original slides for interpretability |
 | `normalization/stains/` | Per-slide Macenko stain estimates |
 | `inference/LOWRES/`, `inference/HIGHRES/` | Patient scores (`inference_results.csv`) and tile scores (`file_lists/`) |
 
 Successful runs remove the raw and normalized prognosis tile images. Failed runs keep them for troubleshooting. Interpretability uses the original slides, saved tiling plans, and tile scores, not the prognosis tile images.
+
+Segmentation intermediates are removed after a successful run by default. To retain them under `segmentation/.artifacts/`, pass `--keep-segmentation-artifacts` for one patient or set `KEEP_SEGMENTATION_ARTIFACTS=true` in the local batch launcher.
 
 A batch run also writes `<OUTPUT_ROOT>/pipeline.log` and, once every patient has succeeded, `<OUTPUT_ROOT>/prognosis.csv` with one row per patient.
 

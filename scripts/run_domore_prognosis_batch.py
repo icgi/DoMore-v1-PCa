@@ -72,6 +72,8 @@ def patient_command(args, patient_id, slides, gpu):
                "--gpu", str(gpu), "--batch-size", str(args.batch_size)]
     if args.segmentation_fast_merge:
         command.append("--segmentation-fast-merge")
+    if args.keep_segmentation_artifacts:
+        command.append("--keep-segmentation-artifacts")
     if len(slides) == 1:
         command.extend(("--segmentation-tiling-read-workers", str(args.read_workers)))
     return command
@@ -222,6 +224,8 @@ def main():
     parser.add_argument("--batch-size", type=int, required=True)
     parser.add_argument("--read-workers", type=int, choices=(1, 2), required=True)
     parser.add_argument("--segmentation-fast-merge", action="store_true")
+    parser.add_argument("--keep-segmentation-artifacts", action="store_true",
+                        help="Archive segmentation intermediates for each patient")
     args = parser.parse_args()
     if args.batch_size < 1:
         parser.error("Batch size must be positive")
