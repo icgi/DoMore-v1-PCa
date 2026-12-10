@@ -25,6 +25,16 @@ git clone --recurse-submodules https://github.com/icgi/DoMore-v1-PCa.git
 cd DoMore-v1-PCa
 ```
 
+If Git reports `detected dubious ownership` on a mounted drive, prefer cloning into a local directory owned by your user. To resume the existing clone on a trusted mount where only trusted users can modify the checkout, run this from inside `DoMore-v1-PCa`:
+
+```bash
+repo=$(pwd -P)
+git config --global --add safe.directory "$repo"
+git config --global --add safe.directory "$repo/external/automatic-tumour-segmentation-in-WSIs"
+git submodule update --init --recursive
+git submodule status --recursive
+```
+
 Run all commands from the repository root. Each stage uses its own Python environment under `$HOME/.venvs/`:
 
 ```bash
