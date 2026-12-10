@@ -1,4 +1,4 @@
-"""Run independent patient pipelines on an explicitly assigned set of GPUs."""
+"""Run the DoMore-v1-PCa prognosis pipeline for multiple patients."""
 
 import argparse
 import asyncio
@@ -14,10 +14,10 @@ import time
 from uuid import uuid4
 
 if __package__:
-    from .run_pipeline import ROOT, StageError, log_status
+    from .run_domore_prognosis import ROOT, StageError, log_status
     from .summarize_prognosis import combine_patient_reports
 else:
-    from run_pipeline import ROOT, StageError, log_status
+    from run_domore_prognosis import ROOT, StageError, log_status
     from summarize_prognosis import combine_patient_reports
 
 
@@ -67,7 +67,7 @@ def validate_gpus(gpus):
 
 
 def patient_command(args, patient_id, slides, gpu):
-    command = [sys.executable, "-B", "scripts/run_pipeline.py", "--input", *slides,
+    command = [sys.executable, "-B", "scripts/run_domore_prognosis.py", "--input", *slides,
                "--unit-key", patient_id, "--output", args.output_root / patient_id,
                "--gpu", str(gpu), "--batch-size", str(args.batch_size)]
     if args.segmentation_fast_merge:

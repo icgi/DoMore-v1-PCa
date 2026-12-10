@@ -18,6 +18,6 @@ if [[ "$FAST_MERGE" == true ]]; then
     pipeline_args+=(--segmentation-fast-merge)
 fi
 
-exec "$PYTHON" -B scripts/run_pipeline_batch.py \
+exec "$PYTHON" -B scripts/run_domore_prognosis_batch.py \
     --input-list "$INPUT_LIST" --output-root "$OUTPUT_ROOT" --read-workers "$READ_WORKERS" \
     --gpus "${GPUS[@]}" "${pipeline_args[@]}"

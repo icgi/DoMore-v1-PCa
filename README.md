@@ -65,7 +65,7 @@ For each patient, the pipeline:
 4. Runs the five-model DoMore-v1-PCa ensemble at 10x and 40x on all of the patient's tiles.
 5. Combines both magnifications into a patient-level prognosis.
 
-Use a new output directory for every run. Existing results are never overwritten. The output location must support hard links.
+Use a new output directory for every run. Existing results are never overwritten.
 
 If you installed segmentation in a custom environment, export the same `DOMORE_VENV_DIR` before running the pipeline, or pass its `bin/python` with `--segmentation-python` for a single-patient run.
 
@@ -74,24 +74,24 @@ If you installed segmentation in a custom environment, export the same `DOMORE_V
 List all of the patient's slides after `--input`:
 
 ```bash
-python3 scripts/run_pipeline.py \
+python3 scripts/run_domore_prognosis.py \
     --input /path/to/slideA.svs /path/to/slideB.svs \
     --unit-key patient_001 \
     --gpu 0 --batch-size 10 \
     --output results/pipeline/patient_001
 ```
 
-`--batch-size` controls how many tiles the DoMore prognosis model scores together, not tumour segmentation. Lower it only for an out-of-memory error during DoMore inference. If segmentation runs out of memory, use `--gpu` to select an idle GPU with more memory. To reproduce a saved result exactly, use the same batch size and GPU environment.
+`--batch-size` controls how many tiles the DoMore prognosis model scores together. Lower it only for an out-of-memory error during DoMore inference.
 
 ### Many patients
 
 1. Create a CSV file with one row per slide, as in [examples/input_list.csv](examples/input_list.csv). Rows with the same `patient_id` are processed together as one patient.
-2. Edit the settings at the top of [scripts/run_pipeline_local.sh](scripts/run_pipeline_local.sh):
+2. Edit the settings at the top of [scripts/run_domore_prognosis_local.sh](scripts/run_domore_prognosis_local.sh):
     - `INPUT_LIST`: your CSV file.
     - `GPUS`: the host GPU indices to use, for example `(0)` or `(0 1)`. Each GPU processes one patient at a time.
     - `BATCH_SIZE`: the inference batch size described above.
     - `OUTPUT_ROOT`: a new output directory, for example `results/pipeline/batch`.
-3. Run `bash scripts/run_pipeline_local.sh`.
+3. Run `bash scripts/run_domore_prognosis_local.sh`.
 
 Each patient's results are written to `<OUTPUT_ROOT>/<patient_id>/`. After the first failure, no new patients are started.
 
@@ -104,8 +104,11 @@ Each patient's output directory contains:
 | `prognosis.csv` | Patient-level prognosis (see below) |
 | `pipeline.log` | Log of all steps |
 | `segmentation/<slide>/` | Tumour mask (`result_segmentation.png`) and its outline on the slide (`segmentation_overlay.png`) |
-| `tiles/raw/`, `tiles/normalized/` | All of the patient's 10x (`LOWRES`) and 40x (`HIGHRES`) tiles; `tiles/scan_index.json` maps each filename prefix to its slide |
+| `tiling/` | Saved 10x and 40x tiling plans used to re-extract tiles from the original slides for interpretability |
+| `normalization/stains/` | Per-slide Macenko stain estimates |
 | `inference/LOWRES/`, `inference/HIGHRES/` | Patient scores (`inference_results.csv`) and tile scores (`file_lists/`) |
+
+Successful runs remove the raw and normalized prognosis tile images. Failed runs keep them for troubleshooting. Interpretability uses the original slides, saved tiling plans, and tile scores, not the prognosis tile images.
 
 A batch run also writes `<OUTPUT_ROOT>/pipeline.log` and, once every patient has succeeded, `<OUTPUT_ROOT>/prognosis.csv` with one row per patient.
 

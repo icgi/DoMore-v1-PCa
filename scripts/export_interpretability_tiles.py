@@ -8,10 +8,10 @@ from pathlib import Path
 import openslide
 
 if __package__:
-    from .run_pipeline_batch import load_patients
+    from .run_domore_prognosis_batch import load_patients
     from .tiling_core import extract_tiles
 else:
-    from run_pipeline_batch import load_patients
+    from run_domore_prognosis_batch import load_patients
     from tiling_core import extract_tiles
 
 
@@ -62,10 +62,11 @@ def validate_plan(path, tile_dir, slide_name, resolution, dimensions):
         if crop_left < 0 or crop_top < 0 or crop_right > slide_width or crop_bottom > slide_height:
             edge_crops += 1
 
-    actual = {tile.name for tile in tile_dir.glob("*.png") if tile.is_file()}
-    if actual != names:
-        raise ValueError(f"Source tile filenames do not match {path}: {len(names - actual)} missing, "
-                         f"{len(actual - names)} unexpected in {tile_dir}")
+    if tile_dir.exists():
+        actual = {tile.name for tile in tile_dir.glob("*.png") if tile.is_file()}
+        if actual != names:
+            raise ValueError(f"Source tile filenames do not match {path}: {len(names - actual)} missing, "
+                             f"{len(actual - names)} unexpected in {tile_dir}")
     return plan, edge_crops
 
 

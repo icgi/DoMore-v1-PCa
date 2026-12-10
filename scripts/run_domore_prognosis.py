@@ -1,4 +1,4 @@
-"""Run DoMore-v1-PCa from H&E whole-slide images to a patient prognosis report."""
+"""Run the DoMore-v1-PCa prognosis pipeline for one patient."""
 
 import argparse
 from datetime import datetime
@@ -6,9 +6,9 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
 
 
@@ -107,32 +107,6 @@ def normalize_tiles(interpreter, output, cases, resolution, log):
     return folders
 
 
-def publish_patient_tiles(output, cases, normalized_folders):
-    destination = output / "tiles"
-    if destination.exists() or destination.is_symlink():
-        raise FileExistsError(f"Combined tile directory already exists: {destination}")
-
-    width = max(3, len(str(len(cases))))
-    scans = {f"scan_{index:0{width}d}": case for index, case in enumerate(cases, 1)}
-    with TemporaryDirectory(dir=output, prefix=".tiles-") as staging:
-        combined = Path(staging) / destination.name
-        for resolution, folders in normalized_folders.items():
-            raw = combined / "raw" / resolution
-            normalized = combined / "normalized" / resolution
-            raw.mkdir(parents=True)
-            normalized.mkdir(parents=True)
-            for (prefix, case), normalized_input in zip(scans.items(), folders):
-                raw_input = output / "tiling" / case / resolution
-                for tile in normalized_input.glob("*.png"):
-                    if tile.is_file():
-                        name = f"{prefix}__{tile.name}"
-                        os.link(raw_input / tile.name, raw / name)
-                        os.link(tile, normalized / name)
-        (combined / "scan_index.json").write_text(json.dumps(scans, indent=4) + "\n", encoding="utf-8")
-        combined.rename(destination)
-    return destination
-
-
 def run_pipeline(args):
     slides = [path.expanduser().resolve() for path in args.input]
     cases = [slide.stem.replace(".", "-") for slide in slides]
@@ -192,17 +166,12 @@ def run_stages(args, slides, cases, output, log):
     log_status(log, f"Segmentation supporting files retained in {archive}")
 
     manifests = {}
-    normalized_folders = {}
     for resolution in RESOLUTIONS:
         folders = normalize_tiles(args.normalization_python, output, cases, resolution, log)
-        normalized_folders[resolution] = folders
         manifest = output / f"patients_{resolution.lower()}.json"
         patients = [{"UnitKey": args.unit_key, "ScanPaths": [path.relative_to(output).as_posix() for path in folders]}]
         manifest.write_text(json.dumps(patients, indent=4) + "\n", encoding="utf-8")
         manifests[resolution] = manifest.name
-
-    tiles = publish_patient_tiles(output, cases, normalized_folders)
-    log_status(log, f"Combined patient tiles written to {tiles}")
 
     image = inference_image()
     batch_label = os.environ.get("DOMORE_PIPELINE_BATCH_LABEL")
@@ -219,6 +188,12 @@ def run_stages(args, slides, cases, output, log):
     run_stage("Summarize prognosis", sys.executable, "-B", SCRIPTS / "summarize_prognosis.py",
               "--lowres", output / "inference/LOWRES", "--highres", output / "inference/HIGHRES",
               "--output", output / "prognosis.csv", log=log)
+    for case in cases:
+        shutil.rmtree(output / "tiling" / case)
+    shutil.rmtree(output / "normalization" / "tiles")
+    for manifest in manifests.values():
+        (output / manifest).unlink()
+    log_status(log, "Removed intermediate raw and normalized prognosis tiles")
 
 
 def main():
