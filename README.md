@@ -10,7 +10,7 @@ DoMore-v1-PCa uses H&E-stained whole-slide images to predict the risk of biochem
 
 ## Requirements
 
-- Linux (x86-64) with an NVIDIA GPU.
+- Linux (x86-64) with an NVIDIA GPU. The tumour segmentation implementation recommends at least 24 GB of GPU memory on the selected device.
 - Docker with the NVIDIA Container Toolkit, usable without `sudo`.
 - Git, `curl`, and Python 3.8 or newer with `venv` for tumour segmentation.
 - Python 3.8 for stain normalization, as required by the bundled SPAMS wheel. On Ubuntu, also install `python3.8-venv`, `libblas3`, `liblapack3`, `libgl1`, and `libglib2.0-0`.
@@ -31,15 +31,8 @@ Run all commands from the repository root. Each stage uses its own Python enviro
 # Tumour segmentation: downloads and verifies the published model and builds its Docker image
 bash scripts/setup_segmentation.sh
 
-# 10x and 40x tiling (use Python 3.8, also needed for stain normalization)
-python3.8 -m venv "$HOME/.venvs/domore-tiling"
-"$HOME/.venvs/domore-tiling/bin/python" -m pip install --upgrade pip
-"$HOME/.venvs/domore-tiling/bin/python" -m pip install --only-binary=opencv-python-headless -r requirements-tiling.txt
-
-# Macenko stain normalization (Python 3.8)
-python3.8 -m venv "$HOME/.venvs/domore-normalization"
-"$HOME/.venvs/domore-normalization/bin/python" -m pip install --upgrade pip
-"$HOME/.venvs/domore-normalization/bin/python" -m pip install --only-binary=opencv-python -r requirements-normalization.txt
+# Tiling and Macenko stain normalization (separate Python environments)
+bash scripts/setup_preprocessing.sh
 ```
 
 If `python3` is older than 3.8, install Python 3.8 with `venv` and retry:
@@ -78,7 +71,7 @@ python3 scripts/run_pipeline.py \
     --output results/pipeline/patient_001
 ```
 
-`--batch-size` is the number of tiles scored together on the GPU. Lower it if the GPU runs out of memory. To reproduce a saved result exactly, use the same batch size and GPU environment.
+`--batch-size` controls how many tiles the DoMore prognosis model scores together, not tumour segmentation. Lower it only for an out-of-memory error during DoMore inference. If segmentation runs out of memory, use `--gpu` to select an idle GPU with more memory. To reproduce a saved result exactly, use the same batch size and GPU environment.
 
 ### Many patients
 
