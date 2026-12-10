@@ -38,7 +38,8 @@ python3.8 -m venv "$HOME/.venvs/domore-tiling"
 
 # Macenko stain normalization (Python 3.8)
 python3.8 -m venv "$HOME/.venvs/domore-normalization"
-"$HOME/.venvs/domore-normalization/bin/python" -m pip install -r requirements-normalization.txt
+"$HOME/.venvs/domore-normalization/bin/python" -m pip install --upgrade pip
+"$HOME/.venvs/domore-normalization/bin/python" -m pip install --only-binary=opencv-python -r requirements-normalization.txt
 ```
 
 If `python3` is older than 3.8, install Python 3.8 with `venv` and retry:
@@ -62,6 +63,8 @@ For each patient, the pipeline:
 5. Combines both magnifications into a patient-level prognosis.
 
 Use a new output directory for every run. Existing results are never overwritten. The output location must support hard links.
+
+If you installed segmentation in a custom environment, export the same `DOMORE_VENV_DIR` before running the pipeline, or pass its `bin/python` with `--segmentation-python` for a single-patient run.
 
 ### One patient
 

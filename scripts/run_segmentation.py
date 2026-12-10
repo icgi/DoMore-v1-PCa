@@ -22,6 +22,8 @@ TILING_PROFILE_PATCH = ROOT / "patches/segmentation-tiling-profile.patch"
 TILING_DIRECT_PATCH = ROOT / "patches/segmentation-tiling-direct.patch"
 TILING_REGION_PATCH = ROOT / "patches/segmentation-region-profile.patch"
 TILING_DISPATCH_PATCH = ROOT / "patches/segmentation-tiling-dispatch.patch"
+CONTAINER_PYTHON = "/opt/conda/bin/python"
+CONTAINER_PATH = "/usr/local/.cargo/bin:/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 SEGMENTATION_SCRIPT = Path("full_scan_segmentation.py")
 TILING_SCRIPT = Path("preprocess/scan_tiling/perform_tiling.py")
 TILING_REGION_SCRIPT = Path("common/scan_utils.py")
@@ -208,11 +210,11 @@ def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merg
     if tiling_only:
         runtime = ("--network", "none", "--workdir", "/workdir")
         model_mount = ()
-        command = ("python", "-c", TILING_ONLY_COMMAND, *container_paths)
+        command = (CONTAINER_PYTHON, "-c", TILING_ONLY_COMMAND, *container_paths)
     else:
         runtime = ("--gpus", f"device={gpu}")
         model_mount = ("-v", f"{model.parent}:/models:ro")
-        command = ("python", f"/workdir/{SEGMENTATION_SCRIPT}", *container_paths,
+        command = (CONTAINER_PYTHON, f"/workdir/{SEGMENTATION_SCRIPT}", *container_paths,
                    f"/models/{model.name}", "--gpu", "0", "--verbose")
     unbuffered = "PYTHONUNBUFFERED=1" if tiling_only or tiling_script is not None else "PYTHONUNBUFFERED"
     batch_label = os.environ.get("DOMORE_PIPELINE_BATCH_LABEL")
@@ -227,7 +229,7 @@ def segment(scan, output, cache, image_id, model, commit, checksum, gpu, *, merg
             docker_output.mkdir()
         run("docker", "run", "--rm", *labels, *runtime,
             "--ipc", "host", "--user", f"{os.getuid()}:{os.getgid()}",
-            "-e", "HOME=/tmp", "-e", unbuffered, *reader_env,
+            "-e", "HOME=/tmp", "-e", f"PATH={CONTAINER_PATH}", "-e", unbuffered, *reader_env,
             "-v", f"{scan}:{container_paths[0]}:ro",
             *model_mount,
             "-v", f"{docker_output}:/output",

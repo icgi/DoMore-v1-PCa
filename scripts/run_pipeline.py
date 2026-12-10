@@ -236,12 +236,14 @@ def main():
                         help="Log separate timings for 1 MPP segmentation tiling phases")
     parser.add_argument("--segmentation-tiling-read-workers", type=int, choices=(1, 2),
                         help="Select experimental 1 MPP segmentation readers for validation (enables profiling)")
+    venv_root = Path.home() / ".venvs"
     interpreters = {
-        "segmentation": "domore-v1-pca", "tiling": "domore-tiling", "normalization": "domore-normalization",
+        "segmentation": Path(os.environ.get("DOMORE_VENV_DIR") or venv_root / "domore-v1-pca"),
+        "tiling": venv_root / "domore-tiling",
+        "normalization": venv_root / "domore-normalization",
     }
     for stage, environment in interpreters.items():
-        parser.add_argument(f"--{stage}-python", type=Path,
-                            default=Path.home() / ".venvs" / environment / "bin/python")
+        parser.add_argument(f"--{stage}-python", type=Path, default=environment / "bin/python")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", args.unit_key):
         parser.error("--unit-key must be a filename-safe patient identifier.")
