@@ -31,16 +31,23 @@ Run all commands from the repository root. Each stage uses its own Python enviro
 # Tumour segmentation: downloads and verifies the published model and builds its Docker image
 bash scripts/setup_segmentation.sh
 
-# 10x and 40x tiling (Python 3.8-3.11)
-python3 -m venv "$HOME/.venvs/domore-tiling"
-"$HOME/.venvs/domore-tiling/bin/python" -m pip install -r requirements-tiling.txt
+# 10x and 40x tiling (use Python 3.8, also needed for stain normalization)
+python3.8 -m venv "$HOME/.venvs/domore-tiling"
+"$HOME/.venvs/domore-tiling/bin/python" -m pip install --upgrade pip
+"$HOME/.venvs/domore-tiling/bin/python" -m pip install --only-binary=opencv-python-headless -r requirements-tiling.txt
 
 # Macenko stain normalization (Python 3.8)
 python3.8 -m venv "$HOME/.venvs/domore-normalization"
 "$HOME/.venvs/domore-normalization/bin/python" -m pip install -r requirements-normalization.txt
 ```
 
-Segmentation setup uses `python3` to create its environment. If `python3` is older than 3.8, select an installed interpreter, for example `DOMORE_SEGMENTATION_PYTHON=python3.8 bash scripts/setup_segmentation.sh`. Setup reuses an existing environment, so first move `~/.venvs/domore-v1-pca` aside if it was created with an older Python. To keep it in place, set `DOMORE_VENV_DIR` to a new path and pass that environment's `bin/python` to `run_pipeline.py` with `--segmentation-python`.
+If `python3` is older than 3.8, install Python 3.8 with `venv` and retry:
+
+```bash
+DOMORE_SEGMENTATION_PYTHON=python3.8 bash scripts/setup_segmentation.sh
+```
+
+If setup says the **existing environment** needs Python 3.8 or newer, rename it first: `mv -T ~/.venvs/domore-v1-pca ~/.venvs/domore-v1-pca.old`. Then run the retry command above.
 
 The frozen 10x and 40x DoMore-v1-PCa ensembles are included in `models/inference/`. Inference runs in NVIDIA's TensorFlow 1 container (release 22.09, pinned by digest), which Docker pulls automatically on first use.
 
