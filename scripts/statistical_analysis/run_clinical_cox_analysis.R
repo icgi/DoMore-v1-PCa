@@ -200,7 +200,7 @@ write_results <- function(cohort, output_dir) {
 }
 
 main <- function(args) {
-  usage <- "Usage: Rscript --vanilla scripts/statistical_analysis/stats_analysis.R INPUT_CSV OUTPUT_DIR"
+  usage <- "Usage: Rscript --vanilla scripts/statistical_analysis/run_clinical_cox_analysis.R INPUT_CSV OUTPUT_DIR"
   if (length(args) == 1L && args %in% c("--help", "-h")) {
     cat(usage, "\n", sep = "")
     return(invisible(NULL))

@@ -125,12 +125,10 @@ From the repository root, plot biochemical recurrence-free survival and export s
 
 ```bash
 bash scripts/run_survival_analysis.sh \
-    --prognosis-root results/pipeline/batch \
+    --prognosis-root /DoMore/prognosis/run/folder/ \
     --outcomes-csv /path/to/outcomes.csv \
-    --output-dir results/statistical_analysis/kaplan_meier
+    --output-dir results/statistical_analysis/
 ```
-
-The launcher builds a local Python 3.11 Docker image on first use (internet access required) and reuses it on later runs. Analysis runs with networking disabled. You do not need a GPU, a host Python installation, or the segmentation submodule for this step.
 
 The outcomes CSV needs `patient_id`, `time_to_event` (years after surgery), and `event` (`1`/`True` for biochemical recurrence, `0`/`False` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient with a completed prognosis report needs exactly one matching row. Outcome records without a report are not plotted. Use a fresh output directory outside the batch. Omit `--outcomes-csv` to export just the combined `prognosis.csv`.
 
@@ -138,19 +136,19 @@ The run writes `kaplan_meier_combined.png` with at-risk counts and four aggregat
 
 | File | Contents |
 | --- | --- |
-| `concordance.csv` | Harrell's C-index for each resolution's continuous score and binary class, the ordered combined class, and the Cox model evaluated on its fitted cohort |
+| `concordance.csv` | Harrell's C-index for each resolution's continuous score and binary class, and the ordered combined class |
 | `cox_summary.csv` | Unadjusted Cox hazard ratios versus Good, 95% confidence intervals, and two-sided Wald p-values |
 | `overall_tests.csv` | Cox joint Wald and likelihood-ratio tests, and the log-rank test |
 | `km_summary.csv` | Group sizes, events, censoring, and 5- and 10-year estimates with 95% confidence intervals and end-of-period at-risk counts |
 
-Unavailable estimates are blank with a reason in `status`. Cox results are withheld for an absent Good reference, no events in any represented group, or an unreliable fit; the plot and independently estimable metrics are still exported. The joint Wald test uses the fitted covariance matrix and the number of fitted coefficients. Scanner splits, clinical covariates, and fixed-horizon classification metrics are not included.
+Unavailable estimates are blank with a reason in `status`.
 
 ### Clinical Cox analysis (R)
 
 Use this separate analysis to estimate univariable and adjusted hazard ratios for DoMore-v1-PCa and standard clinical markers. Install R with the `survival` package (included with R's recommended packages). The synthetic checks were run with R 3.6.3 and `survival` 3.1-8. From the repository root:
 
 ```bash
-Rscript --vanilla scripts/statistical_analysis/stats_analysis.R \
+Rscript --vanilla scripts/statistical_analysis/run_clinical_cox_analysis.R \
     /path/to/clinical_cox_input.csv \
     results/statistical_analysis/clinical_cox
 ```
@@ -174,7 +172,20 @@ Use a fresh output directory and keep the clinical CSV outside version control. 
 | `cox_wald_tests.csv` | Overall Wald chi-square tests for each adjusted term and for univariable Gleason, CAPRA-S, and categorical DoMore |
 | `cox_summaries.txt` | Formulas, R and `survival` versions, and full summaries for successful fits |
 
-Check the `status` columns before interpreting the estimates. The script does not switch references when a reference level is absent or export coefficients from fits with convergence warnings. Other unobserved categories do not produce a contrast. Run the synthetic regression check with `Rscript --vanilla tests/test_clinical_cox.R`.
+### CAPRA-S reclassification (R)
+
+Compare the original CAPRA-S with updated CAPRA-S. The updated groups are low (0-3), intermediate (4-7), and high (8-15). The original groups come from the clinical data.
+
+Use the combined `prognosis.csv` from the completed [DoMore prognosis batch](#many-patients) and a clinical CSV with `patient_id` (or `case_id`), `time_to_event` (years after surgery), `event`, `capra_s` (integer 0-12), and `capra_s_cat` (`low`, `intermediate`, or `high`). The script matches clinical IDs to `UnitKey`. Every prognosis patient needs one clinical. Requires R packages `survival` and `compareC` (tested with R 3.6.3, `survival` 3.1-8, and `compareC` 1.3.3).
+
+```bash
+Rscript --vanilla scripts/statistical_analysis/run_capra_s_reclassification.R \
+    results/project_id/prognosis.csv \
+    /path/to/clinical_data.csv \
+    results/statistical_analysis/capra_reclassification
+```
+
+Use a new output directory. The script writes patient scores, reclassification counts, and original and updated C-indices for both numeric scores and ordered groups.
 
 ## Interpretability analysis
 
