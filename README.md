@@ -90,10 +90,10 @@ python3 scripts/run_domore_prognosis.py \
     - `INPUT_LIST`: your CSV file.
     - `GPUS`: the host GPU indices to use, for example `(0)` or `(0 1)`. Each GPU processes one patient at a time.
     - `BATCH_SIZE`: the inference batch size described above.
-    - `OUTPUT_ROOT`: a new output directory, for example `results/pipeline/batch`.
+    - `OUTPUT_ROOT`: a new output directory, for example `results/project_id`.
 3. Run `bash scripts/run_domore_prognosis_local.sh`.
 
-Each patient's results are written to `<OUTPUT_ROOT>/<patient_id>/`. After the first failure, no new patients are started.
+Each patient's results are written to `<OUTPUT_ROOT>/<patient_id>/`.
 
 ## Outputs
 
@@ -108,34 +108,31 @@ Each patient's output directory contains:
 | `normalization/stains/` | Per-slide Macenko stain estimates |
 | `inference/LOWRES/`, `inference/HIGHRES/` | Patient scores (`inference_results.csv`) and tile scores (`file_lists/`) |
 
-Successful runs remove the raw and normalized prognosis tile images. Failed runs keep them for troubleshooting. Interpretability uses the original slides, saved tiling plans, and tile scores, not the prognosis tile images.
-
-Segmentation intermediates are removed after a successful run by default. To retain them under `segmentation/.artifacts/`, pass `--keep-segmentation-artifacts` for one patient or set `KEEP_SEGMENTATION_ARTIFACTS=true` in the local batch launcher.
+Successful runs remove the raw and normalized prognosis tile images. Failed runs keep them for troubleshooting.
 
 A batch run also writes `<OUTPUT_ROOT>/pipeline.log` and, once every patient has succeeded, `<OUTPUT_ROOT>/prognosis.csv` with one row per patient.
 
 | `prognosis.csv` column | Meaning |
 | --- | --- |
 | `UnitKey` | Patient ID |
-| `DoMore-v1-PCa_10x_score`, `DoMore-v1-PCa_40x_score` | Mean poor-prognosis probability of the five ensemble models |
-| `DoMore-v1-PCa_10x_class`, `DoMore-v1-PCa_40x_class` | `Poor` if the score is above 0.474 (10x) or 0.419 (40x); otherwise `Good` |
+| `DoMore-v1-PCa_10x_score`, `DoMore-v1-PCa_40x_score` | Poor-prognosis probability of the ensemble model |
+| `DoMore-v1-PCa_10x_class`, `DoMore-v1-PCa_40x_class` | `Poor` if the score is above threshold: 0.474 (10x) or 0.419 (40x); otherwise `Good` |
 | `DoMore-v1-PCa_combined_class` | `Good` or `Poor` if both magnifications agree; `Uncertain` if they disagree |
 
 ## Statistical analysis
 
-From the repository root, plot biochemical recurrence-free survival and export survival statistics for the Good, Uncertain, and Poor groups of a completed batch. This requires Python 3.11:
+From the repository root, plot biochemical recurrence-free survival and export survival statistics for the Good, Uncertain, and Poor groups of a completed batch. Set `--prognosis-root` to the directory containing each patient's `<patient_id>/prognosis.csv`:
 
 ```bash
-python3.11 -m venv "$HOME/.venvs/domore-statistics"
-"$HOME/.venvs/domore-statistics/bin/python" -m pip install -r requirements-statistics.txt
-
-"$HOME/.venvs/domore-statistics/bin/python" -m scripts.statistical_analysis.run_survival_analysis \
+bash scripts/run_survival_analysis.sh \
     --prognosis-root results/pipeline/batch \
     --outcomes-csv /path/to/outcomes.csv \
     --output-dir results/statistical_analysis/kaplan_meier
 ```
 
-The outcomes CSV needs `patient_id`, `time_to_event` (years after surgery), and `event` (`1`/`True` for biochemical recurrence, `0`/`False` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient with a completed prognosis report needs exactly one matching row. Outcome records without a report are not plotted. Use a fresh output directory outside the batch. Omit `--outcomes-csv` to export just the combined `prognosis.csv` without plotting dependencies.
+The launcher builds a local Python 3.11 Docker image on first use (internet access required) and reuses it on later runs. Analysis runs with networking disabled. You do not need a GPU, a host Python installation, or the segmentation submodule for this step.
+
+The outcomes CSV needs `patient_id`, `time_to_event` (years after surgery), and `event` (`1`/`True` for biochemical recurrence, `0`/`False` for censored), as in [examples/outcomes.csv](examples/outcomes.csv). Every patient with a completed prognosis report needs exactly one matching row. Outcome records without a report are not plotted. Use a fresh output directory outside the batch. Omit `--outcomes-csv` to export just the combined `prognosis.csv`.
 
 The run writes `kaplan_meier_combined.png` with at-risk counts and four aggregate tables:
 

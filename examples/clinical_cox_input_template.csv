@@ -1,1 +1,1 @@
-patient_id,DoMore-v1-Pca_10x_score,DoMore-v1-Pca_10x_class,DoMore-v1-Pca_40x_score,DoMore-v1-Pca_40x_class,DoMore-v1-Pca_combined_class,event,time_to_event,outcome,gleason_grade_group,surgical_margins,lni,svi,epe,capra_s,psa_preop_log2,age_10,capra_s_cat
+patient_id,DoMore-v1-Pca_10x_score,DoMore-v1-Pca_10x_class,DoMore-v1-Pca_40x_score,DoMore-v1-Pca_40x_class,DoMore-v1-Pca_combined_class,event,time_to_event,gleason_grade_group,surgical_margins,lni,svi,epe,capra_s,psa_preop_log2,age_10,capra_s_cat
