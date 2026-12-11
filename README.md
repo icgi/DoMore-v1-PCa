@@ -174,9 +174,11 @@ Use a fresh output directory and keep the clinical CSV outside version control. 
 
 ### CAPRA-S reclassification (R)
 
-Compare the original CAPRA-S with updated CAPRA-S. The updated groups are low (0-3), intermediate (4-7), and high (8-15). The original groups come from the clinical data.
+The updated CAPRA-S adds 0 points for `Good` DoMore prognosis and 3 points for `Uncertain` or `Poor`. Updated groups are low (0-3), intermediate (4-7), and high (8-15). The original groups are taken as supplied, not recalculated.
 
-Use the combined `prognosis.csv` from the completed [DoMore prognosis batch](#many-patients) and a clinical CSV with `patient_id` (or `case_id`), `time_to_event` (years after surgery), `event`, `capra_s` (integer 0-12), and `capra_s_cat` (`low`, `intermediate`, or `high`). The script matches clinical IDs to `UnitKey`. Every prognosis patient needs one clinical. Requires R packages `survival` and `compareC` (tested with R 3.6.3, `survival` 3.1-8, and `compareC` 1.3.3).
+Use the combined `prognosis.csv` from a completed [DoMore prognosis batch](#many-patients) and a clinical CSV with `patient_id`, `time_to_event`, `event`, `capra_s` (integer 0-12), and `capra_s_cat` (`low`, `intermediate`, or `high`). Every prognosis `UnitKey` needs exactly one clinical row. Patients with missing required clinical values are excluded from both models.
+
+Use R 4.2 or newer for current `Hmisc` releases, or recreate the original R environment for a historical comparison. Install the dependencies with `install.packages(c("survival", "compareC", "Hmisc", "boot", "survIDINRI"))`. From the repository root, use a fresh output directory:
 
 ```bash
 Rscript --vanilla scripts/statistical_analysis/run_capra_s_reclassification.R \
@@ -185,7 +187,18 @@ Rscript --vanilla scripts/statistical_analysis/run_capra_s_reclassification.R \
     results/statistical_analysis/capra_reclassification
 ```
 
-Use a new output directory. The script writes patient scores, reclassification counts, and original and updated C-indices for both numeric scores and ordered groups.
+For two or more cohorts, pass one `LABEL PROGNOSIS_CSV CLINICAL_CSV` triple per cohort, followed by the output directory. The script reports pooled (`combined`) and per-cohort results.
+
+| Output | Contents |
+| --- | --- |
+| `capra_s_cohort_summary.csv`, `capra_s_reclassification.csv` | Patient, exclusion, event, and reclassification counts; original-to-updated group counts |
+| `capra_s_concordance.csv` | Harrell's C and paired `compareC` p-values for numeric scores and ordered groups |
+| `capra_s_idi_nri.csv`, `IDI_NRI_*.png` | 10-year IDI, category-free NRI (raw `M2` and `2 * M2`), and median improvement. NRI is category-free even when the predictor is an ordered group. |
+| `capra_s_analysis_settings.csv` | Analysis settings |
+
+
+`--audit-thresholds` exports the historical outcome-informed threshold search without changing the fixed main analysis.
+
 
 ## Interpretability analysis
 
