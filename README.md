@@ -172,6 +172,19 @@ Use a fresh output directory and keep the clinical CSV outside version control. 
 | `cox_wald_tests.csv` | Overall Wald chi-square tests for each adjusted term and for univariable Gleason, CAPRA-S, and categorical DoMore |
 | `cox_summaries.txt` | Formulas, R and `survival` versions, and full summaries for successful fits |
 
+### Clinicopathological correlations
+
+Use Python 3.11 and a populated CSV following the [clinical input template](examples/clinical_cox_input_template.csv), with one row per patient and both DoMore-v1-PCa scores. Run from the repository root:
+
+```bash
+python -m pip install -r requirements-statistics.txt
+python scripts/statistical_analysis/plot_clinicopathological_correlations.py \
+    --input-csv /path/to/clinical_data.csv \
+    --output-dir results/statistical_analysis/clinicopathological_correlations
+```
+
+The script writes a Spearman correlation CSV and forest plot to a new output directory. Use `--features` to select columns; `--help` lists the choices.
+
 ### CAPRA-S reclassification (R)
 
 The updated CAPRA-S adds 0 points for `Good` DoMore prognosis and 3 points for `Uncertain` or `Poor`. Updated groups are low (0-3), intermediate (4-7), and high (8-15). The original groups are taken as supplied, not recalculated.
