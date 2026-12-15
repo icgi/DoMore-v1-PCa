@@ -291,9 +291,9 @@ idi_nri <- function(cohort, label, predictor, original, updated, output_dir) {
       any(!is.finite(result$lower_95)) || any(!is.finite(result$upper_95))) {
     notes <- c(notes, "One or more IDI/NRI estimates, confidence intervals or p-values unavailable")
   }
-  path <- file.path(output_dir, paste0("IDI_NRI_", label, "_", predictor, ".png"))
-  plotted <- capture_result(plot_idi(fit, paste("IDI/NRI -", predictor, "-", label), path))
-  notes <- c(notes, plotted$notes)
+  # path <- file.path(output_dir, paste0("IDI_NRI_", label, "_", predictor, ".png"))
+  # plotted <- capture_result(plot_idi(fit, paste("IDI/NRI -", predictor, "-", label), path))
+  # notes <- c(notes, plotted$notes)
   result$status <- status_text(notes)
   result
 }

@@ -206,7 +206,7 @@ For two or more cohorts, pass one `LABEL PROGNOSIS_CSV CLINICAL_CSV` triple per 
 | --- | --- |
 | `capra_s_cohort_summary.csv`, `capra_s_reclassification.csv` | Patient, exclusion, event, and reclassification counts; original-to-updated group counts |
 | `capra_s_concordance.csv` | Harrell's C and paired `compareC` p-values for numeric scores and ordered groups |
-| `capra_s_idi_nri.csv`, `IDI_NRI_*.png` | 10-year IDI, category-free NRI (raw `M2` and `2 * M2`), and median improvement. NRI is category-free even when the predictor is an ordered group. |
+| `capra_s_idi_nri.csv` | 10-year IDI, category-free NRI (raw `M2` and `2 * M2`), and median improvement. NRI is category-free even when the predictor is an ordered group. |
 | `capra_s_analysis_settings.csv` | Analysis settings |
 
 
