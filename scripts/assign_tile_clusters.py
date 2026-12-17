@@ -21,7 +21,21 @@ CSV_FIELDS = ("patient_id", "case", "source_resolution", "tile_name", "tile_id",
               "col", "row", "tile_path", "cluster", "distance")
 
 
-def count_fit_tiles(entries, n_clusters=DEFAULT_CLUSTER_COUNT):
+def add_fit_tile_cap_arguments(parser):
+    for grid, default in FIT_TILE_CAPS.items():
+        parser.add_argument(f"--{grid.lower()}-tiles-per-patient", type=int, default=default,
+                            help=f"Max {grid} training tiles per patient (default: %(default)s)")
+
+
+def fit_tile_caps_from_args(parser, args):
+    tile_caps = {grid: getattr(args, f"{grid.lower()}_tiles_per_patient") for grid in FIT_TILE_CAPS}
+    for grid, count in tile_caps.items():
+        if count < 1:
+            parser.error(f"--{grid.lower()}-tiles-per-patient must be a positive integer")
+    return tile_caps
+
+
+def count_fit_tiles(entries, n_clusters=DEFAULT_CLUSTER_COUNT, *, tile_caps=FIT_TILE_CAPS):
     counts = {}
     patient_counts = {}
     for entry in entries:
@@ -38,7 +52,7 @@ def count_fit_tiles(entries, n_clusters=DEFAULT_CLUSTER_COUNT):
         patient_counts[key] = patient_counts.get(key, 0) + count
     fit_counts = dict.fromkeys(counts, 0)
     for (grid, _), count in patient_counts.items():
-        fit_counts[grid] += min(count, FIT_TILE_CAPS[grid])
+        fit_counts[grid] += min(count, tile_caps[grid])
     for grid, count in fit_counts.items():
         if count < n_clusters:
             raise ValueError(f"{grid}: need at least {n_clusters} training tiles for k-means; "
@@ -99,7 +113,7 @@ def validate_feature_file(source, entry):
         raise ValueError(f"Unexpected UNI dataset types in {source.filename}")
 
 
-def sample_fit_rows(grid, groups):
+def sample_fit_rows(grid, groups, *, tile_caps=FIT_TILE_CAPS):
     import numpy as np
 
     by_patient = {}
@@ -108,7 +122,7 @@ def sample_fit_rows(grid, groups):
             by_patient.setdefault(entry["patient_id"], []).append((entry, path))
 
     rng = np.random.default_rng(FIT_SAMPLE_SEED)
-    cap = FIT_TILE_CAPS[grid]
+    cap = tile_caps[grid]
     sampled = {}
     for patient_groups in by_patient.values():
         count = sum(entry["tile_count"] for entry, _ in patient_groups)
@@ -124,12 +138,12 @@ def sample_fit_rows(grid, groups):
     return sampled
 
 
-def fit_grid(grid, groups, fit_count, batch_size, n_clusters):
+def fit_grid(grid, groups, fit_count, batch_size, n_clusters, *, tile_caps=FIT_TILE_CAPS):
     import h5py
     import numpy as np
     from sklearn.cluster import KMeans
 
-    sampled = sample_fit_rows(grid, groups)
+    sampled = sample_fit_rows(grid, groups, tile_caps=tile_caps)
     vectors = np.empty((fit_count, FEATURES), dtype=np.float64)
     offset = 0
     for entry, path in groups:
@@ -193,7 +207,7 @@ def write_assignments(writer, source, entry, model, batch_size):
     return labels
 
 
-def run_assignment(args):
+def run_assignment(args, *, tile_caps=FIT_TILE_CAPS):
     import h5py
 
     features_root = args.features_root.expanduser().resolve()
@@ -205,7 +219,7 @@ def run_assignment(args):
         raise ValueError(f"Cluster output must be outside the UNI feature directory: {output}")
     index, groups = load_feature_groups(features_root, args.patient)
     n_clusters = args.n_clusters
-    tile_counts, fit_counts = count_fit_tiles((entry for entry, _ in groups), n_clusters)
+    tile_counts, fit_counts = count_fit_tiles((entry for entry, _ in groups), n_clusters, tile_caps=tile_caps)
     for entry, path in groups:
         with h5py.File(path, "r") as source:
             validate_feature_file(source, entry)
@@ -221,7 +235,7 @@ def run_assignment(args):
     models = {}
     for grid, fit_count in fit_counts.items():
         print(f"Fitting {grid} k-means...", flush=True)
-        models[grid] = fit_grid(grid, groups, fit_count, args.batch_size, n_clusters)
+        models[grid] = fit_grid(grid, groups, fit_count, args.batch_size, n_clusters, tile_caps=tile_caps)
 
     output.mkdir(parents=True)
     table = output / "tile_clusters.csv"
@@ -256,7 +270,7 @@ def run_assignment(args):
         "feature_dtype": "float64",
         "kmeans_params": next(iter(models.values())).get_params(),
         "fit_sampling": {"method": "uniform without replacement per patient and source resolution",
-                 "seed": FIT_SAMPLE_SEED, "max_tiles_per_patient": FIT_TILE_CAPS},
+                 "seed": FIT_SAMPLE_SEED, "max_tiles_per_patient": tile_caps},
         "source_feature_index": str(source_index),
         "source_feature_index_sha256": sha256_file(source_index),
         "assigner_sha256": sha256_file(Path(__file__)),
@@ -284,6 +298,7 @@ def main(argv=None):
     parser.add_argument("--patient", help="Fit and label tiles from only this patient ID")
     parser.add_argument("--n-clusters", type=int, default=DEFAULT_CLUSTER_COUNT,
                         help="K-means clusters per source resolution (default: %(default)s)")
+    add_fit_tile_cap_arguments(parser)
     parser.add_argument("--batch-size", type=int, default=1024, help="Rows per read or prediction batch, not per fit")
     parser.add_argument("--plan-only", action="store_true", help="Check feature files and fit size without clustering")
     args = parser.parse_args(argv)
@@ -291,8 +306,9 @@ def main(argv=None):
         parser.error("--n-clusters must be positive")
     if args.batch_size < 1:
         parser.error("--batch-size must be positive")
+    tile_caps = fit_tile_caps_from_args(parser, args)
     try:
-        run_assignment(args)
+        run_assignment(args, tile_caps=tile_caps)
     except ImportError as error:
         parser.exit(1, f"Install the clustering dependencies from requirements-clustering.txt: {error}\n")
     except MemoryError:

@@ -1,0 +1,25 @@
+ARG PYTHON_BASE=python:3.11.14-slim-bookworm@sha256:83f339c1be6340ae1096010fdccf6552ac932d8f410d45d206014916bdf37e48
+FROM ${PYTHON_BASE}
+ARG PYTHON_BASE
+LABEL org.opencontainers.image.base.name="${PYTHON_BASE}"
+
+ENV DOMORE_INTERPRETABILITY_RUNTIME=container \
+    DOMORE_INTERPRETABILITY_BASE_IMAGE=${PYTHON_BASE} \
+    HOME=/tmp \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+WORKDIR /opt/domore
+COPY requirements-interpretability.lock.txt ./
+RUN python -m pip --isolated install --index-url https://pypi.org/simple \
+        --no-cache-dir --require-hashes --only-binary=:all: -r requirements-interpretability.lock.txt \
+    && python -m pip check \
+    && python -c 'import cv2, h5py, openslide, shapely, timm, torch, torchvision; from sklearn.cluster import KMeans; assert torch.version.cuda == "12.8"'
+
+COPY scripts/assign_tile_clusters.py scripts/export_interpretability_tiles.py scripts/extract_uni_features.py \
+     scripts/join_tile_histotyping.py scripts/run_domore_prognosis.py scripts/run_domore_prognosis_batch.py \
+    scripts/run_inference.py scripts/run_interpretability_pipeline.py scripts/summarize_prognosis.py \
+     scripts/tiling_core.py ./scripts/
+
+USER 65534:65534
+ENTRYPOINT ["python", "-B", "/opt/domore/scripts/run_interpretability_pipeline.py"]

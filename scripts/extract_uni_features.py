@@ -171,26 +171,31 @@ def load_uni_model(checkpoint):
 
 
 def run_worker(args, metadata):
-    import torch
-
     if (args.tiles_root != CONTAINER_TILES or args.output_root != CONTAINER_OUTPUT or
             Path.cwd() != CONTAINER_OUTPUT or any(CONTAINER_OUTPUT.iterdir())):
         raise ValueError("The UNI worker requires the launcher mounts and an empty feature directory")
-    if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-        raise RuntimeError("Expected exactly one CUDA GPU in the UNI container")
-
     groups = load_groups(CONTAINER_TILES, args.patient)
-    checkpoint_hash = sha256_file(CONTAINER_CHECKPOINT)
+    run_extraction(args, CONTAINER_TILES, CONTAINER_OUTPUT, groups, CONTAINER_CHECKPOINT, metadata)
+
+
+def run_extraction(args, tiles_root, output_root, groups, checkpoint, metadata, *, create_output=False):
+    import torch
+
+    if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
+        raise RuntimeError("Expected exactly one visible CUDA GPU for UNI extraction")
+
+    checkpoint_hash = sha256_file(checkpoint)
     if args.checkpoint_sha256 and checkpoint_hash != args.checkpoint_sha256:
         raise ValueError(f"UNI checkpoint SHA-256 mismatch (got {checkpoint_hash})")
     metadata.update({
         "checkpoint_sha256": checkpoint_hash,
         "extractor_sha256": sha256_file(Path(__file__)),
-        "export_index_sha256": sha256_file(CONTAINER_TILES / "export_index.json"),
+        "export_index_sha256": sha256_file(tiles_root / "export_index.json"),
         "architecture": UNI_ARCHITECTURE,
         "model_base_pixels": UNI_BASE_PIXELS,
         "python_version": python_version(),
         "packages": {name: version(name) for name in ("torch", "torchvision", "timm", "h5py", "opencv-python-headless")},
+        "cuda_version": torch.version.cuda,
         "gpu_name": torch.cuda.get_device_name(0),
         "precision": args.precision,
         "batch_size": args.batch_size,
@@ -198,7 +203,9 @@ def run_worker(args, metadata):
 
     device = torch.device("cuda:0")
     dtype = torch.float16 if args.precision == "half" else torch.float32
-    model = load_uni_model(CONTAINER_CHECKPOINT).eval().to(device=device, dtype=dtype)
+    if create_output:
+        output_root.mkdir(parents=True)
+    model = load_uni_model(checkpoint).eval().to(device=device, dtype=dtype)
 
     def encode(tiles, pixels):
         with torch.inference_mode():
@@ -211,19 +218,33 @@ def run_worker(args, metadata):
     exported = []
     for entry, tiles in groups:
         relative_path = Path(entry["output_dir"]).with_suffix(".h5")
-        write_feature_group(CONTAINER_OUTPUT / relative_path, entry, tiles, encode, args.batch_size,
+        write_feature_group(output_root / relative_path, entry, tiles, encode, args.batch_size,
                             args.precision, Path(metadata["tiles_root"]))
         exported.append({**entry, "feature_file": relative_path.as_posix(),
                          "model_input_pixels": entry["output_pixels"],
                          "model_input_nominal_mpp": entry["nominal_output_mpp"]})
         print(f"{relative_path}: {len(tiles)} UNI features", flush=True)
 
-    index = CONTAINER_OUTPUT / "feature_index.json"
+    index = output_root / "feature_index.json"
     partial = index.with_suffix(".json.partial")
     with partial.open("x", encoding="utf-8") as stream:
         json.dump({**metadata, "extractor": "uni", "feature_dim": FEATURES, "groups": exported}, stream, indent=2)
         stream.write("\n")
     partial.rename(index)
+
+
+def run_direct(args, tiles_root, output_root, groups):
+    checkpoint = args.checkpoint.expanduser().resolve()
+    if not checkpoint.is_file():
+        raise ValueError(f"UNI v1 checkpoint not found: {checkpoint}. Mount pytorch_model.bin or pass --checkpoint.")
+    metadata = {"runtime": "direct", "tiles_root": str(tiles_root),
+                "export_index": str(tiles_root / "export_index.json"), "checkpoint_path": str(checkpoint)}
+    base_image = os.environ.get("DOMORE_INTERPRETABILITY_BASE_IMAGE")
+    if base_image:
+        lock = Path(__file__).resolve().parents[1] / "requirements-interpretability.lock.txt"
+        metadata.update({"base_image": base_image, "requirements_sha256": sha256_file(lock)})
+    run_extraction(args, tiles_root, output_root, groups, checkpoint, metadata, create_output=True)
+    print(f"Feature index: {output_root / 'feature_index.json'}", flush=True)
 
 
 def local_image_id(image):
@@ -291,7 +312,9 @@ def main(argv=None):
     parser.add_argument("--batch-size", type=int, default=16, help="Tiles per UNI inference batch")
     parser.add_argument("--precision", choices=("half", "full"), default="half",
                         help="UNI preprocessing, model, and feature precision")
-    parser.add_argument("--worker-metadata", type=json.loads, help=argparse.SUPPRESS)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--direct", action="store_true", help="Use the current Python and one visible CUDA GPU")
+    mode.add_argument("--worker-metadata", type=json.loads, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.gpu < 0 or args.batch_size < 1:
         parser.error("--gpu must be non-negative and --batch-size must be positive")
@@ -305,6 +328,8 @@ def main(argv=None):
         if args.plan_only:
             describe_groups(groups)
             print("Preview only: no features written.", flush=True)
+        elif args.direct:
+            run_direct(args, tiles_root, output_root, groups)
         else:
             run_container(args, tiles_root, output_root)
     except (ImportError, OSError, RuntimeError, ValueError) as error:

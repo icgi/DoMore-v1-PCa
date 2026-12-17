@@ -222,30 +222,34 @@ This analysis compares tile appearance with DoMore-v1-PCa tile scores, using a c
 3. Groups the tiles of each magnification into clusters with k-means (100 clusters by default).
 4. Adds each tile's DoMore-v1-PCa score (the mean of the five ensemble models) and summarizes the scores for each cluster.
 
-### Setup
+### Build
 
-- **UNI v1 weights:** request access from the [UNI authors](https://huggingface.co/MahmoodLab/UNI) and place `pytorch_model.bin` in `models/uni/`.
-- **UNI Docker image:** UNI runs in a Docker image with GPU access that must already exist locally; it is never pulled automatically. The image needs PyTorch, torchvision, timm, h5py, and opencv-python-headless. Pass its name with `--image`.
-- **Clustering environment (Python 3.11):**
+Use Docker on Linux x86-64. A full run needs an NVIDIA GPU, a CUDA 12.8-compatible driver, and the NVIDIA Container Toolkit. Request access to the [UNI v1 weights](https://huggingface.co/MahmoodLab/UNI) and place the approved `pytorch_model.bin` in `models/uni/` or another access-controlled directory.
 
-    ```bash
-    python3.11 -m venv "$HOME/.venvs/domore-clustering"
-    "$HOME/.venvs/domore-clustering/bin/python" -m pip install -r requirements-clustering.txt
-    ```
+Build from the repository root. The image includes Python, OpenSlide, the CUDA-enabled UNI runtime, and CPU clustering dependencies.
 
-The tile export also uses the tiling environment from [Installation](#installation).
+```bash
+docker build --platform linux/amd64 --pull -f Dockerfile.interpretability -t domore-interpretability:local .
+```
 
 ### Run
 
-Set `INPUT_LIST` and `PIPELINE_ROOT` at the top of [scripts/run_interpretability_pipeline_local.sh](scripts/run_interpretability_pipeline_local.sh) to the CSV and `OUTPUT_ROOT` of the batch. Then run:
+Edit only the settings at the top of [scripts/run_interpretability_docker.sh](scripts/run_interpretability_docker.sh). Set `input_list` and `prognosis_batch` to the CSV and output directory of the same completed prognosis batch. The batch must contain the tile-level inference file lists. Keep `output_dir` outside the prognosis batch. Relative settings are resolved from the repository root.
+
+Use absolute `scan_location` paths in the `patient_id,scan_location` CSV. Keep slide basenames unchanged; use custom mounts if companion files or symlink targets are outside the automatically mounted directories.
+
+Preview first, then run on the GPU:
 
 ```bash
-bash scripts/run_interpretability_pipeline_local.sh --image your-uni-image --batch-size 1
+bash scripts/run_interpretability_docker.sh --plan-only
+bash scripts/run_interpretability_docker.sh
 ```
 
-Add `--plan-only` to check the inputs without writing anything. `--help` lists the other options, including `--patient`, `--gpu`, and `--n-clusters`. The 10x tiles are passed to UNI at their full 1024 x 1024 size, so start with `--batch-size 1` and increase it only if GPU memory allows.
+The preview needs neither a GPU nor the UNI checkpoint and writes nothing. The full run uses `gpu`, `batch_size`, and `n_clusters` from the script; `n_clusters` defaults to 100 per grid. 
 
-Each run writes to a new folder, `results/interpretability/run_<time>_<id>/`, printed at the start of the run:
+`lowres_tiles_per_patient` (default 100) and `highres_tiles_per_patient` (default 1,000) cap the number of tiles sampled to fit k-means, pooled across each patient's slides. All exported tiles still get a cluster assignment.
+
+The launcher prints a fresh run directory under `/output`, visible under `$OUTPUT_ROOT` on the host. To choose the name, pass `--output-root /output/my_run`; the child directory must not already exist.
 
 | Folder | Contents |
 | --- | --- |
