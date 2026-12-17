@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-input_list="examples/input_list2.csv"
-prognosis_batch="results_test/S72"
-output_dir="results_test/interpretability3"
+input_list="examples/input_list.csv"
+prognosis_batch="results/pipeline/batch"
+output_dir="results/interpretability"
 uni_weights="models/uni/pytorch_model.bin"
 gpu=0
 batch_size=1

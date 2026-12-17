@@ -226,7 +226,7 @@ This analysis compares tile appearance with DoMore-v1-PCa tile scores, using a c
 
 Use Docker on Linux x86-64. A full run needs an NVIDIA GPU, a CUDA 12.8-compatible driver, and the NVIDIA Container Toolkit. Request access to the [UNI v1 weights](https://huggingface.co/MahmoodLab/UNI) and place the approved `pytorch_model.bin` in `models/uni/` or another access-controlled directory.
 
-Build from the repository root. The image includes Python, OpenSlide, the CUDA-enabled UNI runtime, and CPU clustering dependencies.
+Build from the repository root. The image includes Python, OpenSlide, the CUDA-enabled UNI runtime, and CPU clustering and figure dependencies.
 
 ```bash
 docker build --platform linux/amd64 --pull -f Dockerfile.interpretability -t domore-interpretability:local .
@@ -260,21 +260,21 @@ The launcher prints a fresh run directory under `/output`, visible under `$OUTPU
 
 ### Figures
 
-Both figure scripts use one Python 3.11 environment. Set `RUN` to the folder of a completed run:
+Figures are optional and use the same Docker image.
+
+Set `INTERPRETABILITY_RUN` to the **completed interpretability run** from the [previous step](#run). The run directory must be writable and contain both LOWRES and HIGHRES results.
 
 ```bash
-python3.11 -m venv "$HOME/.venvs/domore-figures"
-"$HOME/.venvs/domore-figures/bin/python" -m pip install -r requirements-clustering.txt -r requirements-figures.txt
-
-RUN=results/interpretability/run_<time>_<id>
-"$HOME/.venvs/domore-figures/bin/python" scripts/supercluster_analysis.py --run-root "$RUN"
-"$HOME/.venvs/domore-figures/bin/python" scripts/plot_cluster_tile_summary.py \
-    --histotyping-root "$RUN/histotyping" --tiles-root "$RUN/tiles" \
-    --output-root "$RUN/cluster_tile_figures"
+INTERPRETABILITY_RUN='path/to/interpretability/output/run_...'
+bash scripts/run_interpretability_figures.sh "$INTERPRETABILITY_RUN" --n-superclusters NUM
 ```
 
-- `supercluster_analysis.py` groups similar clusters into superclusters, using both the UNI cluster centres and the median tile score. For each magnification it writes a figure, a membership CSV, and a provenance file to `$RUN/superclusters/lowres/` and `$RUN/superclusters/highres/`.
-- `plot_cluster_tile_summary.py` writes one PDF per magnification. For each cluster, it shows the tile score distribution and the six tiles closest to the cluster centre, with at most two tiles per patient.
+The launcher reads the existing tiles, clusters, and histotyping results without changing them.
+To set a fixed number of superclusters for both magnifications, add `--n-superclusters`.
+
+
+- `plot_cluster_tile_summary.py` writes one PDF per magnification to `cluster_tile_figures/` in the run directory. For each cluster, it shows the tile score distribution and the six tiles closest to the cluster centre, with at most two tiles per patient.
+- `supercluster_analysis.py` groups similar clusters into superclusters, using both the UNI cluster centres and the median tile score. For each magnification it writes a figure, a membership CSV, and a provenance file under `superclusters/lowres/` and `superclusters/highres/` in the run directory.
 
 ## Data protection
 
