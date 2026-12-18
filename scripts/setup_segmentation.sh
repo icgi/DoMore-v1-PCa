@@ -4,6 +4,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+if [[ ${1:-} == --docker-only ]]; then
+    shift
+    exec bash "$ROOT/scripts/run_segmentation_docker.sh" --setup "$@"
+fi
+
 VENV_DIR="${DOMORE_VENV_DIR:-$HOME/.venvs/domore-v1-pca}"
 SETUP_PYTHON="${DOMORE_SEGMENTATION_PYTHON:-python3}"
 

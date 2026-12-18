@@ -1,0 +1,8 @@
+ARG SEGMENTATION_BASE
+FROM ${SEGMENTATION_BASE}
+
+RUN /opt/conda/bin/python -m pip install --no-cache-dir --no-deps PyYAML==6.0.2
+COPY configs/segmentation.yaml /opt/domore/configs/segmentation.yaml
+COPY scripts/run_segmentation.py scripts/segmentation_container.py /opt/domore/scripts/
+
+ENTRYPOINT ["/opt/conda/bin/python", "-B", "/opt/domore/scripts/segmentation_container.py"]

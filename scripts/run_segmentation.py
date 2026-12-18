@@ -92,14 +92,18 @@ def verify_model(path, expected):
         raise RuntimeError(f"Missing model or checksum mismatch: {path}")
 
 
-def setup(cfg, repo, commit, image, model):
+def setup_model(model, url, checksum):
     model.parent.mkdir(parents=True, exist_ok=True)
     if not model.exists():
         partial = model.with_suffix(".tar.part")
-        run("curl", "-fL", "--retry", "3", "-o", str(partial), cfg["model"]["url"])
-        verify_model(partial, cfg["model"]["md5"])
+        run("curl", "-fL", "--retry", "3", "-o", str(partial), url)
+        verify_model(partial, checksum)
         partial.replace(model)
-    verify_model(model, cfg["model"]["md5"])
+    verify_model(model, checksum)
+
+
+def setup(cfg, repo, commit, image, model):
+    setup_model(model, cfg["model"]["url"], cfg["model"]["md5"])
 
     # Build using committed files only, not the local working tree.
     with tempfile.TemporaryFile() as archive:

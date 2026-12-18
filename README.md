@@ -2,6 +2,8 @@
 
 DoMore-v1-PCa uses H&E-stained whole-slide images to predict the risk of biochemical recurrence after prostate cancer surgery. This repository supports reproduction of the study *Deep learning-based prediction of prostate cancer outcome from histopathology images*.
 
+**To get DoMore-v1-PCa scores, start with [Run the pipeline](#run-the-pipeline).** Give it the original slides; it runs tumour segmentation for you. Use [standalone segmentation](#standalone-segmentation-optional) only when you need tumour masks without prognosis scores.
+
 ## Main projects
 
 - **Prognosis prediction:** The published [whole-slide tumour segmentation model](https://github.com/icgi/automatic-tumour-segmentation-in-WSIs) identifies tumour regions. The **DoMore-v1-PCa** MobileNetV2-based ensembles combine predictions at 10x and 40x magnification into a patient-level prognosis.
@@ -12,13 +14,12 @@ DoMore-v1-PCa uses H&E-stained whole-slide images to predict the risk of biochem
 
 - Linux (x86-64) with an NVIDIA GPU. The tumour segmentation implementation recommends at least 24 GB of GPU memory on the selected device.
 - Docker with the NVIDIA Container Toolkit, usable without `sudo`.
-- Git, `curl`, and Python 3.8 or newer with `venv` for tumour segmentation.
 - Python 3.8 for stain normalization, as required by the bundled SPAMS wheel. On Ubuntu, also install `python3.8-venv`, `libblas3`, `liblapack3`, `libgl1`, and `libglib2.0-0`.
 - Python 3.8-3.11 and the OpenSlide library (`libopenslide0` on Ubuntu/Debian) for tiling.
 
 ## Installation
 
-Clone the repository together with its tumour segmentation submodule. A ZIP download will not work.
+Clone the repository together with its tumour segmentation submodule.
 
 ```bash
 git clone --recurse-submodules https://github.com/icgi/DoMore-v1-PCa.git
@@ -35,23 +36,7 @@ git submodule update --init --recursive
 git submodule status --recursive
 ```
 
-Run all commands from the repository root. Each stage uses its own Python environment under `$HOME/.venvs/`:
-
-```bash
-# Tumour segmentation: downloads and verifies the published model and builds its Docker image
-bash scripts/setup_segmentation.sh
-
-# Tiling and Macenko stain normalization (separate Python environments)
-bash scripts/setup_preprocessing.sh
-```
-
-If `python3` is older than 3.8, install Python 3.8 with `venv` and retry:
-
-```bash
-DOMORE_SEGMENTATION_PYTHON=python3.8 bash scripts/setup_segmentation.sh
-```
-
-If setup says the **existing environment** needs Python 3.8 or newer, rename it first: `mv -T ~/.venvs/domore-v1-pca ~/.venvs/domore-v1-pca.old`. Then run the retry command above.
+For the full prognosis pipeline, prepare the environments once using the [segmentation setup script](scripts/setup_segmentation.sh) in its default mode (without `--docker-only`) and the [preprocessing setup script](scripts/setup_preprocessing.sh). These setup scripts install dependencies; they do not process any slides.
 
 The frozen 10x and 40x DoMore-v1-PCa ensembles are included in `models/inference/`. Inference runs in NVIDIA's TensorFlow 1 container (release 22.09, pinned by digest), which Docker pulls automatically on first use.
 
@@ -63,7 +48,7 @@ For each patient, the pipeline:
 2. Extracts 512 x 512 tumour tiles at 10x and 40x.
 3. Applies Macenko stain normalization separately to each slide and magnification.
 4. Runs the five-model DoMore-v1-PCa ensemble at 10x and 40x on all of the patient's tiles.
-5. Combines both magnifications into a patient-level prognosis.
+5. Writes both DoMore-v1-PCa scores and the combined prognosis class to `prognosis.csv`.
 
 Use a new output directory for every run. Existing results are never overwritten.
 
@@ -118,6 +103,20 @@ A batch run also writes `<OUTPUT_ROOT>/pipeline.log` and, once every patient has
 | `DoMore-v1-PCa_10x_score`, `DoMore-v1-PCa_40x_score` | Poor-prognosis probability of the ensemble model |
 | `DoMore-v1-PCa_10x_class`, `DoMore-v1-PCa_40x_class` | `Poor` if the score is above threshold: 0.474 (10x) or 0.419 (40x); otherwise `Good` |
 | `DoMore-v1-PCa_combined_class` | `Good` or `Poor` if both magnifications agree; `Uncertain` if they disagree |
+
+## Standalone segmentation (optional)
+
+Skip this section if you're running the full prognosis pipeline. To produce tumour masks without calculating DoMore-v1-PCa scores, build the Docker image once and run segmentation on the selected host GPU:
+
+```bash
+bash scripts/setup_segmentation.sh --docker-only
+bash scripts/run_segmentation_docker.sh \
+    --input /path/to/slide.svs --output results/segmentation/run1 --gpu 0
+```
+
+Setup needs network access for missing dependencies and the published checkpoint. The checkpoint stays in `models/segmentation/`, outside the image. The segmentation run has no network access and mounts the selected slides and model read-only.
+
+`--input` accepts `.svs`, `.ndpi`, and `.tiff` files or directories containing them. Use a fresh output directory and select approved slide scratch storage with `--cache` if needed. Each slide gets a case directory with `result_segmentation.png`, probability maps, geometry, and `run_metadata.json`.
 
 ## Statistical analysis
 
